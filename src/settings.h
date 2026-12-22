@@ -2,28 +2,70 @@
 #ifndef X16METAL_SETTINGS_H
 #define X16METAL_SETTINGS_H
 
+#define DISK_CARD  "@card"        /* TSettings::disk: the Pi's own SD card */
+#define PADMAPS    8
+
+struct TPadMap {
+	unsigned      id;         /* USB vendor << 16 | product, 0 = free          */
+	unsigned char btn[8];     /* raw button bit for B Y Select Start A X L R; 255 = none */
+};
+
 struct TSettings {
-	char     disk[200];     /* last disk image ("" = none)                    */
-	char     prg_dir[200];  /* last PRG folder                                */
-	char     img_dir[200];  /* last image folder                              */
-	bool     fast_load;     /* warp while the drive LED is on                 */
-	bool     run_prg;       /* RUN after loading a PRG                        */
-	bool     hdmi_audio;    /* false = 3.5 mm jack (PWM)                      */
-	unsigned video_mode;    /* 640x480@60 either way: 0 = 4:3, 1 = 16:9 (AVI InfoFrame aspect bits) */
-	unsigned ram_banks;     /* 64 (512 KB) ... 256 (2 MB)                     */
-	unsigned keymap;        /* KERNAL keymap number                           */
-	unsigned cache_mb;      /* disk image RAM cache budget                    */
-	unsigned therm_limit;   /* SoC temperature (C) above which the CPU slows down; 0 = off */
-	unsigned clock_mode;    /* ARM clock: 0 = automatic, 1 = minimum, 2 = maximum */
-	bool     sync_video;    /* one X16 frame per refresh of the display (0.8 % faster), or exact speed */
-	bool     therm_log;     /* temperature, clock and load to SD:/x16/temp.csv */
+	int      lang;            /* 0 = Spanish, 1 = English                      */
+	/* disks */
+	char     disk[200];       /* last disk image, DISK_CARD, or "" = none      */
+	char     prg_dir[200];    /* last PRG folder                               */
+	char     img_dir[200];    /* last image folder                             */
+	char     cart[200];       /* cartridge (.crt), "" = none                   */
+	int      fast_load;       /* warp while the drive LED is on                */
+	int      run_prg;         /* RUN after loading a PRG                       */
+	int      cache_mb;        /* disk image RAM cache budget                   */
+	/* machine */
+	int      ram_banks;       /* 64 (512 KB) ... 256 (2 MB)                    */
+	int      keymap;          /* KERNAL keymap number                          */
+	int      cpu816;          /* 65C816 instead of 65C02                       */
+	int      midline;         /* raster effects in the middle of a line        */
+	int      ym_irq;          /* IRQ line of the YM2151                        */
+	/* picture and sound */
+	int      video_mode;      /* 640x480@60 either way: 0 = 4:3, 1 = 16:9 (AVI InfoFrame aspect bits) */
+	int      sync_video;      /* one X16 frame per refresh of the display (0.8 % faster), or exact speed */
+	int      scanlines;       /* 0 = none, 1 = soft, 2 = strong                */
+	int      hdmi_audio;      /* 0 = 3.5 mm jack (PWM)                         */
+	int      volume;          /* 0..100                                        */
+	/* pads */
+	int      pad_port[4];     /* X16 port (1-4) of each USB pad, 0 = none      */
+	TPadMap  padmap[PADMAPS];
+	/* network and time */
+	int      net_mode;        /* 0 = off, 1 = automatic, 2 = WiFi, 3 = cable   */
+	char     hostname[33];
+	int      time_net;        /* the X16's clock from the network              */
+	int      tz;              /* minutes east of UTC                           */
+	int      dst;             /* summer time: 0 = no, 1 = Europe, 2 = always, 3 = USA */
+	char     ntp[64];
+	int      web;             /* 0 = off, 1 = full, 2 = read only              */
+	char     web_password[33];
+	/* expansion cards */
+	int      midi_addr;       /* MIDI card: I/O address, 0 = not fitted        */
+	int      midi_out;        /* 0 = built-in synthesizer, 1 = USB, 2 = GPIO14 */
+	int      midi_volume;     /* synthesizer, 0..100                           */
+	char     sf2[200];        /* its sound font                                */
+	int      ser_addr;        /* serial / network card: I/O address, 0 = none  */
+	/* system */
+	int      therm_limit;     /* SoC temperature (C) above which the CPU slows down; 0 = off */
+	int      clock_mode;      /* ARM clock: 0 = automatic, 1 = minimum, 2 = maximum */
+	int      therm_log;       /* temperature, clock and load to SD:/x16/temp.csv */
 };
 
 void SettingsDefaults(TSettings *s);
 void SettingsLoad(TSettings *s, const char *path);
-void SettingsSave(const TSettings *s, const char *path);
+bool SettingsSave(const TSettings *s, const char *path);
 /* make SD:/config.txt say hdmi_group=1 / hdmi_mode=1 (640x480@60, VIC 1) and, for HDMI audio,
  * hdmi_drive=2 / hdmi_force_edid_audio=1; true if the file had to change (reboot needed) */
 bool SettingsApplyBootConfig(const TSettings *s);
+/* keymap= in SD:/cmdline.txt, for what is typed in the menu (passwords): the nearest of the
+ * seven layouts that Circle has. True if the file changed (it counts after a reboot). */
+bool SettingsApplyKeymap(const TSettings *s);
+
+extern const char *const g_keymaps[28];
 
 #endif

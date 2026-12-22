@@ -22,7 +22,7 @@ CX16Display::CX16Display(unsigned nRenderers)
 :	m_nRenderers(nRenderers),
 	m_nFbW(W), m_nFbH(H),
 	m_pFB(0), m_pBase(0), m_nPitch(0),
-	m_nComplete(0), m_nShown(0), m_bMenu(FALSE),
+	m_nComplete(0), m_nShown(0), m_bMenu(FALSE), m_pMenu(0),
 	m_nSlot(0), m_nLastNew(0), m_nRepeated(0), m_nSyncChecks(0), m_nSyncBad(0), m_nNextCheck(0)
 {
 	s_pThis = this;
@@ -39,6 +39,7 @@ boolean CX16Display::Initialize(void)
 	}
 	m_pBase = (u8 *) (uintptr) m_pFB->GetBuffer();
 	m_nPitch = m_pFB->GetPitch();
+	m_pMenu = new u16[W * H];
 	if (m_nPitch < (unsigned) m_nFbW * 2) {
 		return FALSE;
 	}
@@ -192,21 +193,41 @@ void CX16Display::SyncPoll(void)
 void CX16Display::ShowMenu(boolean show)
 {
 	m_bMenu = show;
-	if (show) {
-		m_pFB->SetVirtualOffset(0, MENU_PAGE * m_nFbH);
-	} else {
+	if (!show) {                              /* (the first Present() shows the menu) */
 		unsigned c = m_nComplete;
 		m_pFB->SetVirtualOffset(0, (c ? ((c - 1) % PAGES) : 0) * m_nFbH);
 	}
 }
 
-void CX16Display::Present(void) { m_pFB->SetVirtualOffset(0, MENU_PAGE * m_nFbH); }
+void CX16Display::Present(void)
+{
+	for (int y = 0; y < H; y++) {
+		volatile u64 *out = (volatile u64 *) Row(MENU_PAGE, y);
+		const u64 *in = (const u64 *) (m_pMenu + W * y);
+		for (int i = 0; i < W / 4; i++) out[i] = in[i];
+	}
+	m_pFB->SetVirtualOffset(0, MENU_PAGE * m_nFbH);
+}
+
+/* the next character of a UTF-8 text, as Latin-1 (what the font has) */
+static unsigned char next_char(const char *&s)
+{
+	unsigned char c = (unsigned char) *s++;
+	if ((c == 0xC2 || c == 0xC3) && ((unsigned char) *s & 0xC0) == 0x80) {
+		return (unsigned char) ((c << 6) | ((unsigned char) *s++ & 0x3F));
+	}
+	if (c >= 0xE0) {                          /* something else: one question mark */
+		while (((unsigned char) *s & 0xC0) == 0x80) s++;
+		return '?';
+	}
+	return c;
+}
 
 void CX16Display::Clear(u32 color)
 {
 	const u16 c = To565(color);
 	for (int j = 0; j < m_nFbH; j++) {
-		volatile u16 *row = Row(MENU_PAGE, j);
+		u16 *row = m_pMenu + W * j;
 		for (int i = 0; i < m_nFbW; i++) row[i] = c;
 	}
 }
@@ -216,7 +237,7 @@ void CX16Display::FillRect(int x, int y, int w, int h, u32 color)
 	const u16 c = To565(color);
 	for (int j = y; j < y + h && j < m_nFbH; j++) {
 		if (j < 0) continue;
-		volatile u16 *row = Row(MENU_PAGE, j);
+		u16 *row = m_pMenu + W * j;
 		for (int i = x; i < x + w && i < m_nFbW; i++) {
 			if (i >= 0) row[i] = c;
 		}
@@ -227,15 +248,16 @@ void CX16Display::Text(int x, int y, const char *s, u32 fg, u32 bg, int scale)
 {
 	const u16 f = To565(fg), b = To565(bg);
 	unsigned cw = m_Font.GetCharWidth(), ch = m_Font.GetCharHeight();
-	for (; *s; s++, x += (int) cw * scale) {
+	for (; *s; x += (int) cw * scale) {
+		const char c = (char) next_char(s);
 		for (unsigned cy = 0; cy < ch; cy++) {
-			CCharGenerator::TPixelLine line = m_Font.GetPixelLine(*s, cy);
+			CCharGenerator::TPixelLine line = m_Font.GetPixelLine(c, cy);
 			for (unsigned cx = 0; cx < cw; cx++) {
 				u16 col = m_Font.GetPixel(cx, line) ? f : b;
 				for (int sy = 0; sy < scale; sy++) {
 					int py = y + (int) cy * scale + sy;
 					if (py < 0 || py >= m_nFbH) continue;
-					volatile u16 *row = Row(MENU_PAGE, py);
+					u16 *row = m_pMenu + W * py;
 					for (int sx = 0; sx < scale; sx++) {
 						int px = x + (int) cx * scale + sx;
 						if (px >= 0 && px < m_nFbW) row[px] = col;
@@ -248,5 +270,10 @@ void CX16Display::Text(int x, int y, const char *s, u32 fg, u32 bg, int scale)
 
 int CX16Display::TextWidth(const char *s, int scale) const
 {
-	return (int) strlen(s) * (int) m_Font.GetCharWidth() * scale;
+	int n = 0;
+	while (*s) {
+		next_char(s);
+		n++;
+	}
+	return n * (int) m_Font.GetCharWidth() * scale;
 }

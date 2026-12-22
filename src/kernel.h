@@ -27,7 +27,7 @@
 #include "audio_out.h"
 #include "governor.h"
 
-#define X16METAL_VERSION "test 2 (22-Dec-2026)"
+#define X16METAL_VERSION "test 3 (22-Dec-2026)"
 
 class CKernel;
 
@@ -72,6 +72,7 @@ private:
 	void SetClock(unsigned nMHz);
 	void ClockAndHeat(unsigned nTicks);     /* clock governor, temperature, log */
 	void LogHeat(unsigned nSeconds);
+	void Housekeeping(void);                /* once a second: clock chip, battery-backed RAM */
 
 	CTimer          m_Timer;
 	CSerialDevice   m_Serial;
@@ -97,6 +98,9 @@ private:
 	unsigned        m_nLogRows;
 	unsigned        m_nLogDrawn;
 	char            m_LogText[8192];
+	uint8_t         m_NVRAM[64];
+	unsigned        m_nNVRAMAge;        /* seconds since it changed, 0 = saved */
+	unsigned        m_nSeconds;
 	uint8_t        *m_pRom;
 	unsigned        m_nRomSize;
 };

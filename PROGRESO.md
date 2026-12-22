@@ -30,3 +30,14 @@ Pendiente:
 - Menú nuevo, carpeta de la SD como disco, red, MIDI (valorado, falta el visto bueno de Fernando).
 - Paso 3: acelerar el 65C02 y el PSG para que más programas quepan a 600 MHz.
 - ROBOTSMIDI: la tarjeta MIDI no está emulada.
+
+## Prueba 3 (en marcha, 22/12/2026)
+Encargo: menú nuevo, elegir imagen o la tarjeta de la Pi como disco, red (cable, WiFi, hora, web),
+tarjeta MIDI y tarjeta de red del X16. Un commit por bloque. Para retomar: `git log` y esta lista.
+- [ ] A. Bibliotecas: Circle con WLAN + wpa_supplicant (tools/circle/patch_circle.sh, lo de ZXMetalCircle), FatFs en UTF-8
+- [x] B. (probado en QEMU: páginas, 2 MB, 65C816, líneas, cartucho con NVRAM) Menú nuevo por páginas (español/inglés), reloj y NVRAM, cartuchos, 65C816, 4 mandos, IRQ del YM2151, barrido, volumen, prueba de mandos
+- [ ] C. La tarjeta de la Pi como disco del X16 (src/rawcard.*), protegiendo el arranque
+- [ ] D. Red de la Pi: src/network.*, web, hora por NTP
+- [ ] E. MIDI: UART doble (x16core/uart.*), sintetizador (TinySoundFont), salida USB y GPIO14
+- [ ] F. Tarjeta de red del X16: UART en $9FE0 + módem tipo Zimodem (src/modem.*)
+- [ ] G. Pruebas, tarjeta SD y fuentes de la prueba 3

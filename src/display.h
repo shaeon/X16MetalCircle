@@ -1,4 +1,4 @@
-/* display.h - 640x480x16 (RGB565) frame buffer with 3 emulator pages + 1 menu page */
+/* display.h - 640x480x16 (RGB565) frame buffer with 4 emulator pages + 1 menu page */
 #ifndef X16METAL_DISPLAY_H
 #define X16METAL_DISPLAY_H
 
@@ -35,7 +35,7 @@ public:
 	void Text(int x, int y, const char *s, u32 fg, u32 bg, int scale = 1);
 	int  TextWidth(const char *s, int scale = 1) const;
 	int  CharH(int scale = 1) const { return (int) m_Font.GetCharHeight() * scale; }
-	void Present(void);                  /* make the menu page visible */
+	void Present(void);                  /* show what was drawn (all of it at once: no flicker) */
 
 private:
 	boolean WaitVSync(void);
@@ -54,6 +54,7 @@ private:
 	volatile unsigned m_nComplete;       /* number of finished frames         */
 	volatile unsigned m_nShown;          /* frames flipped to the screen      */
 	boolean m_bMenu;
+	u16 *m_pMenu;                        /* the menu is drawn in RAM            */
 	u64 m_nSlot;                         /* time of the next flip             */
 	u64 m_nLastNew;                      /* when a new frame was last shown   */
 	unsigned m_nRepeated;                /* refreshes that repeated a frame while the picture was moving */

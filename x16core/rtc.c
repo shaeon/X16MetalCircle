@@ -18,6 +18,7 @@ bool nvram_dirty = false;
 uint8_t nvram[0x40];
 
 static bool running;
+bool rtc_user_set = false;        /* [x16metal] a program set the time: leave it alone */
 static bool vbaten;
 static bool h24;
 
@@ -76,6 +77,25 @@ rtc_init(bool set_system_time)
 		year = 0;
 	}
 }
+
+/* [x16metal] the host's clock (network or menu). d: year-2000, month, day, weekday 1-7, h, m, s */
+void
+rtc_set(const uint8_t d[7])
+{
+	year = d[0]; month = d[1]; day = d[2]; day_of_week = d[3];
+	hours = d[4]; minutes = d[5]; seconds = d[6];
+	clocks = 0;
+	running = true;
+}
+
+void
+rtc_get(uint8_t d[7])
+{
+	d[0] = year; d[1] = month; d[2] = day; d[3] = day_of_week;
+	d[4] = hours; d[5] = minutes; d[6] = seconds;
+}
+
+bool rtc_running(void) { return running; }
 
 static uint8_t days_per_month[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 
@@ -207,6 +227,10 @@ rtc_read() {
 void
 rtc_write() {
 	//    printf("RTC WRITE $%02X, $%02X\n", a, v);
+	/* a new date or hour (seconds are also written just to start the oscillator) */
+	if (i2c_data[0] >= 1 && i2c_data[0] <= 6 && i2c_data[0] != 3) {
+		rtc_user_set = true;
+	}
 	switch (i2c_data[0]) {
 		case 0:
 			running = !!(i2c_data[1] & 0x80);

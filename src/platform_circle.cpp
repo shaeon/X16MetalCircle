@@ -117,6 +117,26 @@ void plat_fclose(plat_file *f)
 	free(f);
 }
 
+bool plat_fsave(const char *path, const void *data, size_t n)
+{
+	char tmp[300];
+	FIL f;
+	UINT put = 0;
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	if (f_open(&f, tmp, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
+		return false;
+	}
+	bool ok = f_write(&f, data, (UINT)n, &put) == FR_OK && put == n;
+	ok = f_close(&f) == FR_OK && ok;
+	if (ok) {
+		f_unlink(path);
+		ok = f_rename(tmp, path) == FR_OK;
+	} else {
+		f_unlink(tmp);
+	}
+	return ok;
+}
+
 /* The disk cache lives in ONE arena reserved at boot and reused for every
  * image: Circle's heap does not hand big freed blocks back, so allocating a
  * fresh 256 MB block per image would exhaust RAM after a few swaps. */

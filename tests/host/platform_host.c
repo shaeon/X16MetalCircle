@@ -45,6 +45,13 @@ size_t plat_fread_at(plat_file *f, uint64_t off, void *buf, size_t n)
 size_t plat_fwrite_at(plat_file *f, uint64_t off, const void *buf, size_t n)
 { fseek(f->f, (long)off, SEEK_SET); size_t r = fwrite(buf, 1, n, f->f); fflush(f->f); return r; }
 void plat_fclose(plat_file *f) { if (f) { fclose(f->f); free(f); } }
+bool plat_fsave(const char *path, const void *data, size_t n)
+{
+	FILE *f = fopen(path, "wb");
+	if (!f) return false;
+	bool ok = fwrite(data, 1, n, f) == n;
+	return fclose(f) == 0 && ok;
+}
 void *plat_alloc_big(size_t bytes) { return calloc(1, bytes); }
 void plat_free_big(void *p) { free(p); }
 

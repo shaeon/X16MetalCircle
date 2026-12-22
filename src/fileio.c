@@ -148,11 +148,7 @@ void x16close(struct x16file *f)
 	}
 	if (f->kind == K_MEM) {
 		if (f->writable && f->dirty) {
-			plat_file *pf = plat_fopen(f->path, true);
-			if (pf) {
-				plat_fwrite_at(pf, 0, f->data, f->size);
-				plat_fclose(pf);
-			}
+			plat_fsave(f->path, f->data, f->size);
 		}
 		free(f->data);
 		free(f->path);

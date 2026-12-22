@@ -12,6 +12,8 @@
  */
 #include "kernel.h"
 #include <circle/startup.h>
+#include "hosttime.h"
+#include "lang.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -28,6 +30,7 @@ size_t plat_reserve_big(size_t bytes);
 #define CFG_DIR   "SD:/x16"
 #define CFG_FILE  "SD:/x16/x16.cfg"
 #define ROM_FILE  "SD:/x16/rom.bin"
+#define NVRAM_FILE "SD:/x16/nvram.bin"
 #define LOG_FILE  "SD:/x16/temp.csv"
 #define ROM_SIZE  (512 * 1024)
 
@@ -61,7 +64,7 @@ CKernel::CKernel(void)
 	m_pDisplay(0),
 	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
 	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
-	m_pRom(0), m_nRomSize(0)
+	m_nNVRAMAge(0), m_nSeconds(0), m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
 	SettingsDefaults(&m_Settings);
@@ -172,7 +175,14 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 				m_Logger.Write("x16metal", LogNotice, "SoC at %u C: clock limit %u MHz", m_nTemp, m_Governor.cap);
 			}
 		}
-		m_pMenu->SetThermalInfo(m_nTemp, m_nMHz, m_Governor.cap < m_Governor.max, m_nLoad);
+		TMenuInfo *i = &m_pMenu->Info;
+		i->temp = m_nTemp;
+		i->mhz = m_nMHz;
+		i->minMHz = m_Governor.min;
+		i->maxMHz = m_Governor.max;
+		i->hot = m_Governor.cap < m_Governor.max;
+		i->refresh_us = framesync_on() ? (unsigned) (framesync_period_ns() / 1000) : 0;
+		memcpy(i->load, m_nLoad, sizeof i->load);
 	}
 	if (m_Settings.therm_log && nTicks - m_nTickLog >= 1000) {  /* every 10 s: a line of the log */
 		m_nTickLog = nTicks;
@@ -218,8 +228,32 @@ void CKernel::LogHeat(unsigned nSeconds)
 	m_LogText[0] = 0;
 }
 
+/* once a second */
+void CKernel::Housekeeping(void)
+{
+	m_nSeconds++;
+	HostTimeUpdate();
+	/* the X16's clock counts CPU cycles: it gains while following the display or loading fast */
+	if (HostTimeValid() && m_nSeconds % 60 == 5) {
+		uint8_t d[7];
+		HostTimeGet(d);
+		machine_set_rtc(d);
+	}
+	/* the settings that the X16 keeps itself (F9, screen mode...): two seconds after the last change */
+	if (machine_take_nvram(m_NVRAM)) {
+		m_nNVRAMAge = 1;
+	} else if (m_nNVRAMAge && ++m_nNVRAMAge > 2) {
+		m_nNVRAMAge = 0;
+		plat_fsave(NVRAM_FILE, m_NVRAM, sizeof m_NVRAM);
+	}
+	if (m_nSeconds % 10 == 0) {
+		machine_save_cart();
+	}
+}
+
 CStdlibApp::TShutdownMode CKernel::Run(void)
 {
+	g_lang = m_Settings.lang;
 	/* make config.txt match the chosen video mode / audio output; if it had to change,
 	 * reboot once so the firmware picks it up (a second pass finds nothing to change) */
 	if (SettingsApplyBootConfig(&m_Settings)) {
@@ -238,9 +272,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 
 	if (!LoadRom()) {
 		d->Clear(0xFF300000);
-		d->Text(24, 24, "No X16 ROM found.", 0xFFFFFFFF, 0xFF300000, 2);
-		d->Text(24, 64, "Copy rom.bin (the Commander X16 ROM, 512 KB) to", 0xFFFFFFFF, 0xFF300000);
-		d->Text(24, 80, "x16/rom.bin on the SD card, then power cycle.", 0xFFFFFFFF, 0xFF300000);
+		d->Text(24, 24, L("Falta la ROM del X16", "No X16 ROM found"), 0xFFFFFFFF, 0xFF300000, 2);
+		d->Text(24, 64, L("Copia rom.bin (la ROM del Commander X16, 512 KB) en la carpeta", "Copy rom.bin (the Commander X16 ROM, 512 KB) to"), 0xFFFFFFFF, 0xFF300000);
+		d->Text(24, 80, L("x16 de la tarjeta SD y vuelve a encender.", "x16/rom.bin on the SD card, then power cycle."), 0xFFFFFFFF, 0xFF300000);
 		d->Present();
 		for (;;) {
 			CTimer::SimpleMsDelay(1000);
@@ -258,7 +292,21 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	cfg.keymap = m_Settings.keymap;
 	cfg.audio_rate = m_Settings.hdmi_audio ? X16_HDMI_RATE : X16_PWM_RATE;
 	cfg.audio_buffers = 12;                              /* 63 ms, kept half full by audio_servo() */
+	cfg.cpu816 = m_Settings.cpu816;
+	cfg.midline = m_Settings.midline;
+	cfg.ym_irq = m_Settings.ym_irq;
+	if (plat_file *f = plat_fopen(NVRAM_FILE, false)) {
+		if (plat_fread_at(f, 0, m_NVRAM, sizeof m_NVRAM) == sizeof m_NVRAM) {
+			cfg.nvram = m_NVRAM;
+		}
+		plat_fclose(f);
+	}
 	machine_init(&cfg);
+	machine_set_scanlines((unsigned) m_Settings.scanlines);
+	audio_set_volume((unsigned) m_Settings.volume);
+	if (m_Settings.cart[0] && !machine_insert_cart(m_Settings.cart)) {
+		m_Logger.Write("x16metal", LogWarning, "cartridge %s not loaded", m_Settings.cart);
+	}
 	{
 		size_t got = plat_reserve_big((size_t) m_Settings.cache_mb << 20);
 		machine_set_cache_mb((unsigned) (got >> 20));
@@ -284,8 +332,10 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		m_Logger.Write("x16metal", LogWarning, "USB init failed");
 	}
 #endif
-	m_pInput = new CX16Input(&m_USB);
+	m_pInput = new CX16Input(&m_USB, &m_Settings);
 	m_pMenu = new CX16Menu(d, m_pInput, &m_Settings, CFG_FILE);
+	m_pMenu->Info.version = X16METAL_VERSION;
+	HostTimeZone(m_Settings.tz, m_Settings.dst);
 
 #ifndef X16_QEMU                                         /* QEMU emulates neither PWM nor HDMI sound */
 	bool pwm = !m_Settings.hdmi_audio;
@@ -337,6 +387,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		if (now - tickAspect >= 100) {                       /* once a second: keep the aspect bits in the InfoFrame */
 			tickAspect = now;
 			HdmiAspectApply(m_Settings.video_mode);
+			Housekeeping();
 		}
 		d->SyncPoll();
 		ClockAndHeat(now);
@@ -349,6 +400,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 			}
 		}
 		if (m_pMenu->Step()) {
+			machine_save_cart();
+			SettingsApplyBootConfig(&m_Settings);
+			SettingsApplyKeymap(&m_Settings);
 			return ShutdownReboot;
 		}
 	}

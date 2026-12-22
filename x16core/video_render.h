@@ -37,6 +37,7 @@ typedef struct {
 	bool     (*step)(float mhz, float steps, bool midline);
 	const uint16_t *(*framebuffer)(void);   /* 640x480 RGB565 */
 	bool     (*frame_was_rendered)(void);
+	void     (*set_midline)(bool on);       /* raster effects in the middle of a line */
 } vr_api_t;
 extern const vr_api_t vr_api;     /* replica A (renderer 0) */
 extern const vr_api_t c1_vr_api;  /* replica B (renderer 1) */

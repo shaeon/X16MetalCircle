@@ -10,6 +10,7 @@ struct x16cartridge_header Cartridge_info;
 uint8_t *CART = NULL;
 char *Cartridge_path = NULL;
 char *Cartridge_nvram_path = NULL;
+volatile bool cartridge_nvram_dirty = false;   /* [x16metal] battery-backed banks written */
 
 const char Cartridge_magic_number[CART_MAGIC_NUMBER_SIZE] = { 'C', 'X', '1', '6', ' ', 'C', 'A', 'R', 'T', 'R', 'I', 'D', 'G', 'E', '\r', '\n' };
 const char Cartridge_current_version[CART_VERSION_SIZE]   = { '0', '1', '.', '0', '0', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
@@ -49,6 +50,7 @@ cartridge_load(const char *path, bool randomize)
 		return false;
 	}
 
+	cartridge_unload();               /* [x16metal] the previous one, with its paths */
 	const size_t path_len = strlen(path);
 	Cartridge_path = malloc(path_len + 1);
 	strcpy(Cartridge_path, path);
@@ -68,18 +70,23 @@ cartridge_load(const char *path, bool randomize)
 
 	if(memcmp(Cartridge_info.magic_number, Cartridge_magic_number, CART_MAGIC_NUMBER_SIZE) != 0) {
 		printf("Could not load cartridge \"%s\": Not a cartridge file.\n", path);
+		ok = false;
 		goto load_end;
 	}
 
 	if(strncmp(Cartridge_info.cart_version, Cartridge_current_version, CART_VERSION_SIZE) != 0) {
 		printf("Could not load cartridge \"%s\": Unsupported version.\n", path);
+		ok = false;
 		goto load_end;
 	}
 
 	if(CART != NULL) {
 		free(CART);
 	}
-	CART = malloc(CART_MAX_SIZE);
+	CART = calloc(1, CART_MAX_SIZE);
+	if(CART == NULL) {
+		ok = false;
+	}
 
 	uint8_t *mem = CART;
 	for(uint8_t t=0; ok && t<CART_MAX_BANKS; ++t) {
@@ -88,7 +95,11 @@ cartridge_load(const char *path, bool randomize)
 			case CART_BANK_ROM: ok = !!x16read(cart, mem, CART_BANK_SIZE, 1); break;
 			case CART_BANK_UNINITIALIZED_RAM: initialize_cart_bank(mem, randomize); break;
 			case CART_BANK_INITIALIZED_RAM: ok = !!x16read(cart, mem, CART_BANK_SIZE, 1); break;
-			case CART_BANK_UNINITIALIZED_NVRAM: initialize_cart_bank(mem, randomize); break;
+			case CART_BANK_UNINITIALIZED_NVRAM:    /* [x16metal] was saved, but never read back */
+				if(!nvram || !x16read(nvram, mem, CART_BANK_SIZE, 1)) {
+					initialize_cart_bank(mem, randomize);
+				}
+				break;
 			case CART_BANK_INITIALIZED_NVRAM:
 				if(nvram) {
 					ok = !!x16read(nvram, mem, CART_BANK_SIZE, 1);
@@ -461,7 +472,11 @@ cartridge_save_nvram()
 		return false;
 	}
 
+	cartridge_nvram_dirty = false;
 	struct x16file *nvram = x16open(Cartridge_nvram_path, "wb");
+	if(nvram == NULL) {
+		return false;
+	}
 
 	uint8_t *mem = CART;
 	bool ok = true;
@@ -510,10 +525,11 @@ cartridge_write(uint16_t address, uint8_t bank, uint8_t value)
 		default:
 			break;
 
-		case CART_BANK_UNINITIALIZED_RAM: // fall-through
-		case CART_BANK_INITIALIZED_RAM: // fall-through
 		case CART_BANK_UNINITIALIZED_NVRAM: // fall-through
 		case CART_BANK_INITIALIZED_NVRAM:
+			cartridge_nvram_dirty = true; // fall-through
+		case CART_BANK_UNINITIALIZED_RAM: // fall-through
+		case CART_BANK_INITIALIZED_RAM:
 			CART[((uint32_t)bank << 14) + address - 0xc000] = value;
 			break;
 	}

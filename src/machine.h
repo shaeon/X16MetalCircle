@@ -26,6 +26,10 @@ typedef struct {
 	unsigned       keymap;   /* KERNAL keymap index                            */
 	unsigned       audio_rate;   /* host sample rate (0 = 48000)               */
 	unsigned       audio_buffers;/* audio ring size in buffers (0 = 8)         */
+	bool           cpu816;   /* 65C816 instead of 65C02                        */
+	bool           midline;  /* raster effects in the middle of a line         */
+	bool           ym_irq;   /* the YM2151's IRQ line is wired                 */
+	const uint8_t *nvram;    /* 64 bytes of the RTC's battery-backed RAM, or 0 */
 } machine_config_t;
 
 /* One-time setup (before any core runs the machine). */
@@ -52,6 +56,20 @@ void machine_request_prg(const char *path, bool run);
 void machine_request_quit(void);
 void machine_set_fast_load(bool on);
 void machine_set_cache_mb(unsigned mb);  /* disk image RAM cache budget */
+void machine_set_options(bool cpu816, bool midline, bool ym_irq); /* the CPU with the next reset */
+void machine_set_ram(unsigned banks);    /* 64 ... 256, with the next reset */
+void machine_set_keymap(unsigned index); /* also in the NVRAM, where the KERNAL looks first; then reset */
+void machine_set_scanlines(unsigned level); /* 0 = none, 1 = soft, 2 = strong */
+void machine_refresh(void);              /* draw the picture again even if nothing moves */
+void machine_set_rtc(const uint8_t d[7]); /* year-2000, month, day, weekday 1-7, h, m, s; not if a program set it */
+void machine_get_rtc(uint8_t d[7]);
+/* core 0: the RTC's RAM if it changed since the last call */
+bool machine_take_nvram(uint8_t out[64]);
+/* cartridges (.crt), core 0, only before the machine runs or while it is paused; then reset */
+bool machine_insert_cart(const char *path);
+void machine_eject_cart(void);
+bool machine_cart_info(char *desc, unsigned n);   /* false: no cartridge */
+bool machine_save_cart(void);            /* core 0: its battery-backed RAM, if it changed */
 void machine_set_mhz(unsigned mhz);   /* takes effect with the next reset */
 
 /* status for the UI */
@@ -66,6 +84,8 @@ uint16_t machine_pc(void);
 void machine_take_work(uint32_t *us, uint32_t *frames, uint32_t *late);
 /* time that renderer core 0/1 spent waiting since the last call (us) */
 uint32_t render_core_take_idle(unsigned index);
+extern volatile unsigned g_scanlines;    /* read by the renderers */
+extern volatile bool     g_midline;
 unsigned machine_load_pct(void);    /* % of real time the machine core is busy (100 = too slow) */
 bool     machine_has_renderers(void);
 

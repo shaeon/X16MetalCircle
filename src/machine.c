@@ -40,6 +40,7 @@
 #include "keyboard.h"
 #include "joystick.h"
 #include "midi.h"
+#include "cartridge.h"
 #include "ieee.h"
 #include "ymglue.h"
 #include "iso_8859_15.h"
@@ -263,6 +264,106 @@ void machine_set_fast_load(bool on) { g_fast_load = on; }
 void machine_set_mhz(unsigned m) { g_mhz_req = m; }
 void machine_set_cache_mb(unsigned mb) { g_cache_budget = (size_t)(mb ? mb : 256) << 20; }
 
+/* ---- options ---------------------------------------------------------------- */
+volatile unsigned g_scanlines;
+volatile bool     g_midline;
+static volatile int      g_cpu816, g_refresh, g_rtc_new;
+static volatile unsigned g_ram_req;
+static uint8_t           g_rtc[7];
+extern bool nvram_dirty;
+extern uint8_t nvram[0x40];
+extern uint8_t *CART;
+extern volatile bool cartridge_nvram_dirty;
+
+void machine_set_options(bool c816, bool midline, bool ym_irq)
+{
+	g_cpu816 = c816;
+	g_midline = midline;
+	ym2151_irq_support = ym_irq;
+	g_refresh = 1;
+}
+void machine_set_ram(unsigned banks) { g_ram_req = banks; }
+
+/* With a valid checksum the KERNAL takes the layout (plus 1) from the NVRAM: byte 11, or 24
+ * in the second profile. Only while the machine is paused. */
+void machine_set_keymap(unsigned index)
+{
+	keymap = (uint8_t)index;
+	uint8_t sum = 0;
+	for (int i = 0; i < 0x1f; i++) {
+		sum += nvram[i];
+	}
+	if (sum != nvram[0x1f]) {
+		return;                           /* never set up: it asks the emulator */
+	}
+	uint8_t *b = &nvram[(nvram[0] & 1) ? 24 : 11];
+	nvram[0x1f] += (uint8_t)(index + 1 - *b);
+	*b = (uint8_t)(index + 1);
+	nvram_dirty = true;
+}
+
+void machine_set_scanlines(unsigned level) { g_scanlines = level; g_refresh = 1; }
+void machine_refresh(void) { g_refresh = 1; }
+
+void machine_set_rtc(const uint8_t d[7])
+{
+	if (__atomic_load_n(&g_rtc_new, __ATOMIC_ACQUIRE)) {
+		return;                           /* the last one is still on its way */
+	}
+	memcpy(g_rtc, d, sizeof g_rtc);
+	__atomic_store_n(&g_rtc_new, 1, __ATOMIC_RELEASE);
+}
+void machine_get_rtc(uint8_t d[7]) { rtc_get(d); }
+
+bool machine_take_nvram(uint8_t out[64])
+{
+	if (!nvram_dirty) {
+		return false;
+	}
+	nvram_dirty = false;
+	memcpy(out, nvram, 64);
+	return true;
+}
+
+bool machine_insert_cart(const char *path)
+{
+	machine_save_cart();
+	return cartridge_load(path, false) && CART;
+}
+void machine_eject_cart(void)
+{
+	machine_save_cart();
+	cartridge_unload();
+}
+bool machine_cart_info(char *desc, unsigned n)
+{
+	if (!CART) {
+		return false;
+	}
+	cartridge_get_desc(desc, n);
+	return true;
+}
+bool machine_save_cart(void)
+{
+	return CART && cartridge_nvram_dirty && cartridge_save_nvram();
+}
+
+static void apply_options(void)           /* machine core, at a frame boundary */
+{
+	if (g_refresh) {
+		g_refresh = 0;
+		if (g_have_renderers) {
+			vj_push(&g_prod, VJ_WARP, warp_mode);   /* makes the renderers draw everything again */
+		}
+	}
+	if (__atomic_load_n(&g_rtc_new, __ATOMIC_ACQUIRE)) {
+		if (!rtc_user_set) {
+			rtc_set(g_rtc);
+		}
+		__atomic_store_n(&g_rtc_new, 0, __ATOMIC_RELEASE);
+	}
+}
+
 /* machine side of the hand-over, run at frame boundaries / while paused */
 static void machine_reset_all(void);
 
@@ -345,6 +446,7 @@ void machine_reset(void)
 	}
 	video_reset();
 	mouse_state_init();
+	regs.is65c816 = g_cpu816;
 	reset6502(regs.is65c816);
 	midi_serial_init();
 }
@@ -376,6 +478,10 @@ static void machine_reset_all(void)
 		MHZ = (uint8_t)g_mhz_req;
 		g_mhz_req = 0;
 	}
+	if (g_ram_req) {
+		num_ram_banks = (uint16_t)g_ram_req;
+		g_ram_req = 0;
+	}
 	g_prompt_irq = 0;
 	machine_reset();
 	g_old_ticks = clockticks6502;
@@ -393,6 +499,7 @@ static bool g_in_sync;
 static inline bool compute_irq(void)
 {
 	return video_get_irq_out() || via1_irq() || (has_via2 && via2_irq()) ||
+	       (ym2151_irq_support && YM_irq()) ||
 	       (has_midi_card && midi_serial_irq());
 }
 
@@ -418,6 +525,9 @@ static void step_devices(uint32_t clocks)
 	}
 	rtc_step(clocks);
 	audio_step(clocks);
+	if (ym2151_irq_support) {
+		audio_render();                   /* its timers advance as its samples are made */
+	}
 	midi_serial_step(clocks);
 }
 
@@ -544,6 +654,7 @@ static bool frame_boundary(void)
 	}
 	update_warp();
 	drain_input();
+	apply_options();
 	apply_disk_requests();
 	if (g_reset_req) {
 		g_reset_req = 0;
@@ -564,6 +675,7 @@ static bool frame_boundary(void)
 			x16_wait(&pause_spins);          /* menu open: sleep until resumed */
 		}
 		g_paused = 0;
+		apply_options();
 		g_old_ticks = clockticks6502;
 		pace_reset();
 	}
@@ -637,6 +749,10 @@ void machine_init(const machine_config_t *c)
 	memory_init();
 	joystick_init();
 	rtc_init(false);
+	if (c->nvram) {
+		memcpy(nvram, c->nvram, 64);
+	}
+	machine_set_options(c->cpu816, c->midline, c->ym_irq);
 	audio_init(c->audio_rate ? c->audio_rate : 48000, c->audio_buffers ? (int)c->audio_buffers : 8);
 }
 

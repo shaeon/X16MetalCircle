@@ -38,6 +38,7 @@ void vr_configure(unsigned index, unsigned count, unsigned band)
 }
 void vr_set_mhz(unsigned char m) { r_MHZ = m; }
 void vr_set_warp(_Bool w) { r_warp_mode = w; r_video_touch(); }
+void vr_set_midline(_Bool on) { r_enable_midline = on; }
 unsigned vr_band(void) { return r_vr_band; }
 unsigned vr_count(void) { return r_vr_count; }
 unsigned vr_index(void) { return r_vr_index; }
@@ -61,5 +62,5 @@ void    r_audio_render(void) {}
 const vr_api_t vr_api = {
 	vr_configure, vr_set_mhz, vr_set_warp, r_video_init_headless, r_video_reset,
 	r_video_write, r_video_read, r_video_step, r_video_framebuffer,
-	r_video_frame_was_rendered,
+	r_video_frame_was_rendered, vr_set_midline,
 };

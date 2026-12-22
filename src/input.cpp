@@ -16,18 +16,46 @@ CX16Input *CX16Input::s_pThis = 0;
 
 #define HID_F12 0x45
 
-CX16Input::CX16Input(CUSBHCIDevice *pUSB)
-:	m_pUSB(pUSB), m_pKeyboard(0), m_pMouse(0), m_bMenu(FALSE), m_bToggle(FALSE),
+CX16Input::CX16Input(CUSBHCIDevice *pUSB, TSettings *pSettings)
+:	m_pUSB(pUSB), m_pKeyboard(0), m_pMouse(0), m_pSet(pSettings), m_bText(FALSE), m_bCapture(FALSE),
+	m_nTextHead(0), m_nTextTail(0), m_bMenu(FALSE), m_bToggle(FALSE),
 	m_PrevMods(0), m_nHead(0), m_nTail(0)
 {
 	s_pThis = this;
-	m_pPad[0] = m_pPad[1] = 0;
-	m_PrevPad[0] = m_PrevPad[1] = 0;
-	m_PadChord[0] = m_PadChord[1] = false;
+	for (int i = 0; i < PADS; i++) {
+		m_pPad[i] = 0;
+		m_nPadId[i] = m_nPadRaw[i] = m_nPadX16[i] = m_PrevPad[i] = 0;
+		m_PadChord[i] = false;
+	}
 	for (int i = 0; i < 6; i++) m_PrevKeys[i] = 0;
 }
 
-void CX16Input::SetMenuMode(boolean on) { m_bMenu = on; }
+int CX16Input::GetChar(void)
+{
+	if (m_nTextTail == m_nTextHead) {
+		return 0;
+	}
+	int c = m_Text[m_nTextTail % sizeof m_Text];
+	m_nTextTail++;
+	return c;
+}
+
+void CX16Input::SetMenuMode(boolean on)
+{
+	EnterCritical();
+	if (on && !m_bMenu) {                    /* whatever is held down: the X16 will not see it released */
+		for (int b = 0; b < 8; b++) {
+			if (m_PrevMods & (1 << b)) machine_post_key(false, (uint16_t) (0xE0 + b));
+		}
+		for (int i = 0; i < 6; i++) {
+			if (m_PrevKeys[i] > 1) machine_post_key(false, m_PrevKeys[i]);
+		}
+	}
+	m_bMenu = on;
+	m_bText = m_bCapture = FALSE;
+	m_nTail = m_nHead;
+	LeaveCritical();
+}
 
 boolean CX16Input::MenuToggleRequested(void)
 {
@@ -75,21 +103,22 @@ void CX16Input::Poll(void)
 			ms->RegisterStatusHandler(MouseHandler);
 		}
 	}
-	for (unsigned i = 0; i < 2; i++) {
+	for (unsigned i = 0; i < PADS; i++) {
 		CUSBGamePadDevice *pad = (CUSBGamePadDevice *) CDeviceNameService::Get()->GetDevice("upad", i + 1, FALSE);
 		if (pad != m_pPad[i]) {
-			if (m_pPad[i]) {
-				EnterCritical();
-				machine_post_pad(i, false, 0);
-				LeaveCritical();
+			/* announce it right away: it counts as connected even before it is touched */
+			EnterCritical();
+			int port = m_pSet->pad_port[i];
+			if (port) {
+				machine_post_pad((unsigned) port - 1, pad != 0, 0);
 			}
 			m_pPad[i] = pad;
+			m_nPadRaw[i] = m_nPadX16[i] = 0;
+			LeaveCritical();
 			if (pad) {
+				const TUSBDeviceDescriptor *d = pad->GetDevice()->GetDeviceDescriptor();
+				m_nPadId[i] = d ? (unsigned) d->idVendor << 16 | d->idProduct : 0;
 				pad->RegisterStatusHandler(PadHandler);
-				/* announce the pad right away: it counts as connected even before it is touched */
-				EnterCritical();
-				machine_post_pad(i, true, 0);
-				LeaveCritical();
 			}
 		}
 	}
@@ -106,6 +135,8 @@ static TNavKey hid_to_nav(unsigned char k)
 	case 0x29: case 0x2A: return NavBack;
 	case 0x4B: return NavPageUp;
 	case 0x4E: return NavPageDown;
+	case 0x2B: return NavNextTab;               /* Tab */
+	case 0x4C: return NavDelete;
 	}
 	return NavNone;
 }
@@ -135,8 +166,24 @@ void CX16Input::KeyHandler(unsigned char mods, const unsigned char keys[6])
 		if (was) continue;
 		if (k == HID_F12) {
 			t->m_bToggle = TRUE;
+		} else if (t->m_bMenu && t->m_bText) {
+			int c = 0;
+			if (k == 0x28 || k == 0x58) c = 13;
+			else if (k == 0x29) c = 27;
+			else if (k == 0x2A) c = 8;
+			else {
+				char buf[2];
+				u16 code = t->m_KeyMap.Translate(k, mods);
+				const char *str = code >= ActionSwitchCapsLock ? 0 : t->m_KeyMap.GetString(code, mods, buf);
+				if (str && str[0] && !str[1] && (unsigned char) str[0] >= 32) c = (unsigned char) str[0];
+			}
+			if (c && t->m_nTextHead - t->m_nTextTail < sizeof t->m_Text) {
+				t->m_Text[t->m_nTextHead % sizeof t->m_Text] = (unsigned char) c;
+				t->m_nTextHead++;
+			}
 		} else if (t->m_bMenu) {
 			TNavKey n = hid_to_nav(k);
+			if (n == NavNextTab && (mods & 0x22)) n = NavPrevTab;
 			if (n) t->PushNav(n);
 		} else {
 			machine_post_key(true, k);
@@ -166,14 +213,24 @@ static int axis_dir(const TGamePadState *s, int a)
 }
 
 /* Translate any USB pad / joystick state into X16 SNES-pad bits.
- * Pads known to Circle use the named buttons; generic HID joysticks (unknown
- * mapping) use the usual button order 1..8 = A B X Y L R Select Start. The
- * directions come from the D-pad buttons, the hat switch or the first stick. */
-static unsigned map_pad(const CUSBGamePadDevice *dev, const TGamePadState *s)
+ * A pad with its own assignment (menu, Pads) uses that. Otherwise, pads known to Circle use
+ * the named buttons, and generic HID joysticks the usual order 1..8 = A B X Y L R Select Start.
+ * The directions come from the D-pad buttons, the hat switch or the first stick. */
+unsigned CX16Input::MapPad(unsigned slot, const TGamePadState *s) const
 {
+	static const unsigned MAPPED[8] = { JOY_BTN_B, JOY_BTN_Y, JOY_BTN_SELECT, JOY_BTN_START,
+	                                    JOY_BTN_A, JOY_BTN_X, JOY_BTN_L, JOY_BTN_R };
 	unsigned b = s->buttons, x = 0;
-	bool known = dev && (const_cast<CUSBGamePadDevice *>(dev)->GetProperties() & GamePadPropertyIsKnown);
-	if (known) {
+	bool known = m_pPad[slot] && (m_pPad[slot]->GetProperties() & GamePadPropertyIsKnown);
+	const TPadMap *map = 0;
+	for (int i = 0; i < PADMAPS; i++) {
+		if (m_pSet->padmap[i].id && m_pSet->padmap[i].id == m_nPadId[slot]) map = &m_pSet->padmap[i];
+	}
+	if (map) {
+		for (int i = 0; i < 8; i++) {
+			if (map->btn[i] < 32 && (b & (1u << map->btn[i]))) x |= MAPPED[i];
+		}
+	} else if (known) {
 		if (b & GamePadButtonA) x |= JOY_BTN_A;
 		if (b & GamePadButtonB) x |= JOY_BTN_B;
 		if (b & GamePadButtonX) x |= JOY_BTN_X;
@@ -182,10 +239,6 @@ static unsigned map_pad(const CUSBGamePadDevice *dev, const TGamePadState *s)
 		if (b & GamePadButtonRB) x |= JOY_BTN_R;
 		if (b & GamePadButtonSelect) x |= JOY_BTN_SELECT;
 		if (b & GamePadButtonStart) x |= JOY_BTN_START;
-		if (b & GamePadButtonUp) x |= JOY_BTN_UP;
-		if (b & GamePadButtonDown) x |= JOY_BTN_DOWN;
-		if (b & GamePadButtonLeft) x |= JOY_BTN_LEFT;
-		if (b & GamePadButtonRight) x |= JOY_BTN_RIGHT;
 	} else {
 		static const unsigned order[8] = { JOY_BTN_A, JOY_BTN_B, JOY_BTN_X, JOY_BTN_Y,
 		                                   JOY_BTN_L, JOY_BTN_R, JOY_BTN_SELECT, JOY_BTN_START };
@@ -193,18 +246,17 @@ static unsigned map_pad(const CUSBGamePadDevice *dev, const TGamePadState *s)
 			if (b & (1u << i)) x |= order[i];
 		}
 	}
+	if (known) {
+		if (b & GamePadButtonUp) x |= JOY_BTN_UP;
+		if (b & GamePadButtonDown) x |= JOY_BTN_DOWN;
+		if (b & GamePadButtonLeft) x |= JOY_BTN_LEFT;
+		if (b & GamePadButtonRight) x |= JOY_BTN_RIGHT;
+	}
 	/* hat switch: 0..7 clockwise from north, anything else = centred */
-	for (int h = 0; h < s->nhats && h < 1; h++) {
-		switch (s->hats[h]) {
-		case 0: x |= JOY_BTN_UP; break;
-		case 1: x |= JOY_BTN_UP | JOY_BTN_RIGHT; break;
-		case 2: x |= JOY_BTN_RIGHT; break;
-		case 3: x |= JOY_BTN_DOWN | JOY_BTN_RIGHT; break;
-		case 4: x |= JOY_BTN_DOWN; break;
-		case 5: x |= JOY_BTN_DOWN | JOY_BTN_LEFT; break;
-		case 6: x |= JOY_BTN_LEFT; break;
-		case 7: x |= JOY_BTN_LEFT | JOY_BTN_UP; break;
-		}
+	if (s->nhats > 0 && s->hats[0] >= 0 && s->hats[0] < 8) {
+		static const unsigned hat[8] = { JOY_BTN_UP, JOY_BTN_UP | JOY_BTN_RIGHT, JOY_BTN_RIGHT, JOY_BTN_DOWN | JOY_BTN_RIGHT,
+		                                 JOY_BTN_DOWN, JOY_BTN_DOWN | JOY_BTN_LEFT, JOY_BTN_LEFT, JOY_BTN_LEFT | JOY_BTN_UP };
+		x |= hat[s->hats[0]];
 	}
 	int ax = axis_dir(s, GamePadAxisLeftX), ay = axis_dir(s, GamePadAxisLeftY);
 	if (ax < 0) x |= JOY_BTN_LEFT;
@@ -217,15 +269,22 @@ static unsigned map_pad(const CUSBGamePadDevice *dev, const TGamePadState *s)
 void CX16Input::PadHandler(unsigned idx, const TGamePadState *s)
 {
 	CX16Input *t = s_pThis;
-	if (idx > 1) return;
+	if (idx >= PADS || !t->m_pPad[idx]) return;
 	unsigned slot = idx;
-	unsigned x = map_pad(t->m_pPad[slot], s);
+	unsigned x = t->MapPad(slot, s);
+	t->m_nPadRaw[slot] = s->buttons;
+	t->m_nPadX16[slot] = x;
 
 	/* Start+Select (or Guide) opens the menu */
-	bool known = t->m_pPad[slot] && (t->m_pPad[slot]->GetProperties() & GamePadPropertyIsKnown);
+	bool known = t->m_pPad[slot]->GetProperties() & GamePadPropertyIsKnown;
 	bool chord = ((x & JOY_BTN_START) && (x & JOY_BTN_SELECT)) || (known && (s->buttons & GamePadButtonGuide));
 	if (chord) {
-		if (!t->m_PadChord[slot]) t->m_bToggle = TRUE;
+		if (!t->m_PadChord[slot]) {
+			t->m_bToggle = TRUE;
+			if (!t->m_bMenu && t->m_pSet->pad_port[slot]) {      /* the X16 must not see them held */
+				machine_post_pad((unsigned) t->m_pSet->pad_port[slot] - 1, true, 0);
+			}
+		}
 		t->m_PadChord[slot] = true;
 		return;
 	}
@@ -234,14 +293,19 @@ void CX16Input::PadHandler(unsigned idx, const TGamePadState *s)
 	if (t->m_bMenu) {
 		unsigned fresh = x & ~t->m_PrevPad[slot];
 		t->m_PrevPad[slot] = x;
+		if (t->m_bCapture) return;
 		if (fresh & JOY_BTN_UP) t->PushNav(NavUp);
 		if (fresh & JOY_BTN_DOWN) t->PushNav(NavDown);
 		if (fresh & JOY_BTN_LEFT) t->PushNav(NavLeft);
 		if (fresh & JOY_BTN_RIGHT) t->PushNav(NavRight);
-		if (fresh & JOY_BTN_A) t->PushNav(NavEnter);
+		if (fresh & (JOY_BTN_A | JOY_BTN_START)) t->PushNav(NavEnter);
 		if (fresh & JOY_BTN_B) t->PushNav(NavBack);
+		if (fresh & JOY_BTN_L) t->PushNav(NavPrevTab);
+		if (fresh & JOY_BTN_R) t->PushNav(NavNextTab);
 		return;
 	}
 	t->m_PrevPad[slot] = x;
-	machine_post_pad(slot, true, (uint16_t) x);
+	if (t->m_pSet->pad_port[slot]) {
+		machine_post_pad((unsigned) t->m_pSet->pad_port[slot] - 1, true, (uint16_t) x);
+	}
 }

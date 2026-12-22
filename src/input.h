@@ -6,37 +6,57 @@
 #include <circle/usb/usbkeyboard.h>
 #include <circle/usb/usbgamepad.h>
 #include <circle/input/mouse.h>
+#include <circle/input/keymap.h>
+#include "settings.h"
 
 /* menu navigation events produced by keyboard / pad */
 enum TNavKey {
-	NavNone = 0, NavUp, NavDown, NavLeft, NavRight, NavEnter, NavBack, NavPageUp, NavPageDown, NavMenu
+	NavNone = 0, NavUp, NavDown, NavLeft, NavRight, NavEnter, NavBack, NavPageUp, NavPageDown,
+	NavPrevTab, NavNextTab, NavDelete
 };
 
 class CX16Input
 {
 public:
-	CX16Input(CUSBHCIDevice *pUSB);
+	enum { PADS = 4 };
+	CX16Input(CUSBHCIDevice *pUSB, TSettings *pSettings);
 	void Poll(void);                       /* core 0: hot-plug scan          */
 	TNavKey GetNav(void);                  /* pop a menu event               */
 	void SetMenuMode(boolean on);          /* in menu mode input goes to menu */
 	boolean MenuToggleRequested(void);
+	/* text entry: typed characters (Latin-1), 8 = backspace, 13 = enter, 27 = escape, 0 = nothing */
+	void SetTextMode(boolean on) { m_nTextTail = m_nTextHead; m_bText = on; }
+	int  GetChar(void);
+	/* pads, for the menu: raw and translated state, whatever the menu does with them */
+	bool     PadPresent(unsigned i) const { return i < PADS && m_pPad[i] != 0; }
+	unsigned PadId(unsigned i) const { return m_nPadId[i]; }        /* USB vendor << 16 | product */
+	unsigned PadRaw(unsigned i) const { return m_nPadRaw[i]; }
+	unsigned PadX16(unsigned i) const { return m_nPadX16[i]; }
+	void     SetPadCapture(boolean on) { m_bCapture = on; }         /* the menu does not follow the pads */
 
 private:
 	static void KeyHandler(unsigned char mods, const unsigned char keys[6]);
 	static void MouseHandler(unsigned buttons, int dx, int dy, int wheel);
 	static void PadHandler(unsigned idx, const TGamePadState *state);
 	void PushNav(TNavKey k);
+	unsigned MapPad(unsigned slot, const TGamePadState *s) const;
 	static CX16Input *s_pThis;
 
 	CUSBHCIDevice *m_pUSB;
 	CUSBKeyboardDevice *m_pKeyboard;
 	CMouseDevice *m_pMouse;
-	CUSBGamePadDevice *m_pPad[2];
+	TSettings *m_pSet;
+	CKeyMap m_KeyMap;
+	CUSBGamePadDevice *m_pPad[PADS];
+	volatile unsigned m_nPadId[PADS], m_nPadRaw[PADS], m_nPadX16[PADS];
+	volatile boolean m_bText, m_bCapture;
+	volatile unsigned char m_Text[32];
+	volatile unsigned m_nTextHead, m_nTextTail;
 	volatile boolean m_bMenu;
 	volatile boolean m_bToggle;
 	unsigned char m_PrevMods, m_PrevKeys[6];
-	unsigned m_PrevPad[2];
-	bool m_PadChord[2];
+	unsigned m_PrevPad[PADS];
+	bool m_PadChord[PADS];
 	volatile unsigned char m_Nav[16];
 	volatile unsigned m_nHead, m_nTail;
 };

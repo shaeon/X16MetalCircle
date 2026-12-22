@@ -36,12 +36,30 @@ static inline void fb_copy(uint8_t *dst, const uint8_t *src, unsigned n)
 #endif
 }
 
+/* scan lines: every second line darker, 75 % or 50 % of its brightness (4 pixels at a time) */
+static void copy_dim(uint8_t *dst, const uint16_t *src, unsigned level)
+{
+	uint64_t line[W / 4];
+	const uint8_t *in = (const uint8_t *)src;
+	for (unsigned i = 0; i < W / 4; i++, in += 8) {
+		uint64_t p;
+		memcpy(&p, in, 8);
+		line[i] = level == 1 ? p - ((p >> 2) & 0x39E739E739E739E7ull) : (p >> 1) & 0x7BEF7BEF7BEF7BEFull;
+	}
+	fb_copy(dst, (const uint8_t *)line, W * 2);
+}
+
 /* 1:1 copy of the lines this renderer owns (1280 bytes per line, RGB565). */
 static void copy_bands_1to1(const uint16_t *src, uint8_t *dst, unsigned pitch,
                             unsigned index, unsigned count)
 {
+	unsigned scan = g_scanlines;
 	for (unsigned y0 = index * BAND; y0 < H; y0 += BAND * count) {
 		for (unsigned y = y0; y < y0 + BAND && y < H; y++) {
+			if (scan && (y & 1)) {
+				copy_dim(dst + (size_t)y * pitch, src + (size_t)y * W, scan);
+				continue;
+			}
 			fb_copy(dst + (size_t)y * pitch, (const uint8_t *)(src + (size_t)y * W), W * 2);
 		}
 	}
@@ -117,9 +135,11 @@ void render_core_run(unsigned index, unsigned count)
 		case VJ_RESET:
 			mhz = (uint8_t)ev.x;
 			v->set_mhz(mhz);
+			v->set_midline(g_midline);
 			v->reset();
 			break;
 		case VJ_WARP:
+			v->set_midline(g_midline);
 			v->set_warp(ev.x != 0);
 			break;
 		case VJ_QUIT:

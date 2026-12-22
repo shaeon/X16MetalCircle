@@ -234,6 +234,14 @@ audio_init(unsigned sample_rate, int num_audio_buffers)
 	audio_dev = 1; // "device open"
 }
 
+static volatile uint32_t volume = 256;    /* [x16metal] 0..256 */
+
+void
+audio_set_volume(unsigned pct)
+{
+	volume = pct >= 100 ? 256 : pct * pct * 256 / 10000;      /* even steps for the ear */
+}
+
 /* Called from the platform's sound IRQ/DMA handler (core 0) while the machine
  * core (core 1) renders into the ring: both sides take the audio lock. */
 void
@@ -242,6 +250,12 @@ audio_pull(int16_t *dst, unsigned frames)
 	SDL_LockAudioDevice(audio_dev);
 	audio_callback(NULL, (Uint8 *)dst, (int)(frames * SAMPLE_BYTES));
 	SDL_UnlockAudioDevice(audio_dev);
+	uint32_t v = volume;
+	if (v < 256) {
+		for (unsigned i = 0; i < frames * 2; i++) {
+			dst[i] = (int16_t)((dst[i] * (int32_t)v) >> 8);
+		}
+	}
 }
 
 void

@@ -32,6 +32,8 @@ uint64_t   plat_fsize(plat_file *f);
 size_t     plat_fread_at(plat_file *f, uint64_t offset, void *buf, size_t n);
 size_t     plat_fwrite_at(plat_file *f, uint64_t offset, const void *buf, size_t n);
 void       plat_fclose(plat_file *f);
+/* write a whole file: to a temporary one first, so that a power cut never leaves half of it */
+bool       plat_fsave(const char *path, const void *data, size_t n);
 
 /* ---- memory for the disk image cache (large, cacheable) ---- */
 void *plat_alloc_big(size_t bytes);  /* returns NULL on failure               */

@@ -54,7 +54,7 @@ memory_init()
 {
 	// Initialize RAM array
 	RAM = calloc(RAM_SIZE, sizeof(uint8_t));
-	BRAM = calloc(BRAM_SIZE, sizeof(uint8_t));
+	BRAM = calloc(256 * 8192, sizeof(uint8_t));   /* [x16metal] 2 MB: the size can change with a reset */
 
 	if(reportUsageStatisticsFilename!=NULL) {
 		RAM_system_reads = calloc(num_banks * BANK_SIZE, sizeof(uint64_t));
