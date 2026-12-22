@@ -35,6 +35,19 @@ void       plat_fclose(plat_file *f);
 /* write a whole file: to a temporary one first, so that a power cut never leaves half of it */
 bool       plat_fsave(const char *path, const void *data, size_t n);
 
+/* ---- the Pi's own card as the X16's disk: plat_fopen(DISK_CARD) lends it, plat_fclose()
+ * takes it back. Meanwhile FatFs only reads, and plat_fsave() can only write over the
+ * emulator's own files, with the size that they have (see cardguard.h). ---- */
+bool plat_card_lent(void);
+int  plat_card_error(void);          /* why plat_fopen(DISK_CARD) failed: CG_...         */
+void plat_card_refresh(void);        /* core 0, before reading with FatFs                */
+void plat_card_own_file(const char *path);     /* one more of ours: the cartridge's NVRAM */
+/* changed: sectors written behind the X16's back; flush: write everything to the card */
+void plat_card_hooks(void (*changed)(uint64_t off, const void *data, size_t n), void (*flush)(void));
+/* for each sector the X16 writes (machine core) */
+bool plat_card_may_write(uint32_t lba);
+bool plat_card_allows(uint32_t lba, const uint8_t *data, const uint8_t *old);   /* new and present contents */
+
 /* ---- memory for the disk image cache (large, cacheable) ---- */
 void *plat_alloc_big(size_t bytes);  /* returns NULL on failure               */
 void  plat_free_big(void *p);       /* release what plat_alloc_big returned  */

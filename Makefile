@@ -10,7 +10,7 @@ include $(CIRCLESTDLIB)/Config.mk
 SRC_OBJS = src/main.o src/kernel.o src/display.o src/input.o src/menu.o src/settings.o \
            src/audio_out.o src/platform_circle.o src/machine.o src/render_core.o \
            src/imgcache.o src/fileio.o src/ieee_prg.o src/roms.o \
-           src/idle.o src/governor.o src/framesync.o src/hdmi_aspect.o src/hosttime.o src/summertime.o
+           src/idle.o src/governor.o src/framesync.o src/hdmi_aspect.o src/cardguard.o src/hosttime.o src/summertime.o
 
 # upstream x16-emulator core (see docs/PORTING.md for what was changed)
 CORE_OBJS = x16core/audio.o x16core/cartridge.o x16core/i2c.o x16core/iso_8859_15.o \
@@ -30,6 +30,9 @@ INCLUDE += -I shim -I x16core -I x16core/cpu -I x16core/ymfm -I src -I $(CIRCLEH
 OPTIMIZE = -O3
 # the emulator core is plain C with its own warnings policy
 CFLAGS += -Wno-unused-function -Wno-unused-variable -Wno-parentheses
+
+# FatFs must not write to the card while the X16 has it (platform_circle.cpp)
+LDFLAGS += --wrap=disk_write --wrap=disk_status
 
 LIBS := $(CIRCLEHOME)/lib/sound/libsound.a $(CIRCLE_STDLIB_LIBS)
 

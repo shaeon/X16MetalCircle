@@ -13,6 +13,7 @@
 #include <string.h>
 #include "sdcard.h"
 #include "files.h"
+#include "platform.h"      /* [x16metal] the Pi's own card as the disk: protected sectors */
 
 //#define VERBOSE 1
 
@@ -53,6 +54,7 @@ static bool is_acmd = false;
 static bool is_idle = true;
 static bool is_initialized = false;
 static bool ongoing_multiblock_read = false;
+static bool write_refused = false;      /* [x16metal] a protected file: the next command gets an error */
 
 static const uint8_t *response = NULL;
 static int response_length = 0;
@@ -266,6 +268,16 @@ sdcard_handle(uint8_t inbyte)
 
 			last_cmd = rxbuf[0];
 
+			if (write_refused && (last_cmd == CMD17 || last_cmd == CMD18 || last_cmd == CMD24)) {
+				static const uint8_t error = 0x20;
+				write_refused = false;
+				last_cmd = 0;
+				response = &error;
+				response_length = 1;
+				response_counter = 0;
+				return 0xFF;
+			}
+
 #if defined(VERBOSE) && VERBOSE >= 2
 			printf("*** SD %sCMD%d -> Response:", (rxbuf[0] & 0x80) ? "A" : "", rxbuf[0] & 0x3F);
 #endif
@@ -340,6 +352,11 @@ sdcard_handle(uint8_t inbyte)
 						static uint8_t bad_lba[2] = {0x00, 0x08};
 						response = bad_lba;
 						response_length = 2;
+					} else if (!plat_card_may_write(lba)) {
+						static const uint8_t refused = 0x20; // address error: CMDR-DOS reports a write error
+						response = &refused;
+						response_length = 1;
+						last_cmd = 0;
 					} else {
 						set_response_r1();
 					}
@@ -383,6 +400,16 @@ sdcard_handle(uint8_t inbyte)
 				if ((Sint64)lba * 512 >= x16size(sdcard_file)) {
 					// do nothing?
 				} else {
+					if (plat_card_lent()) {
+						static uint8_t old[512];
+						x16seek(sdcard_file, (Sint64)lba * 512, XSEEK_SET);
+						x16read(sdcard_file, old, 1, 512);
+						if (!plat_card_allows(lba, rxbuf + 1, old)) {
+							// CMDR-DOS does not look at the answer to the data: let its next command fail
+							write_refused = true;
+							return outbyte;
+						}
+					}
 					x16seek(sdcard_file, (Sint64)lba * 512, XSEEK_SET);
 					int bytes_written = x16write(sdcard_file, rxbuf + 1, 1, 512);
 					if (bytes_written != 512) {

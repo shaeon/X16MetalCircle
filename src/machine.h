@@ -51,6 +51,8 @@ void machine_request_pause(bool paused);
 bool machine_is_paused(void);
 /* path of an image on the FAT volume; NULL or "" detaches */
 void machine_request_disk(const char *path);
+bool machine_disk_ready(void);           /* the last request is done */
+void machine_flush_disk(void);           /* core 0: what the X16 wrote, to the card now */
 /* load a PRG (and RUN it) after a reset */
 void machine_request_prg(const char *path, bool run);
 void machine_request_quit(void);

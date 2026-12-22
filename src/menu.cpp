@@ -23,6 +23,8 @@ extern "C" {
 #include "machine.h"
 #include "audio.h"
 #include "joystick.h"
+#include "platform.h"
+#include "cardguard.h"
 }
 
 int g_lang = 0;
@@ -140,7 +142,7 @@ static const char *on_off(int v) { return v ? L("sí", "on") : L("no", "off"); }
 void CX16Menu::BuildPage(void)
 {
 	const TSettings *s = m_pSet;
-	const char *disk = !s->disk[0] ? L("(ninguno)", "(none)") : base_name(s->disk);
+	const char *disk = !s->disk[0] ? L("(ninguno)", "(none)") : !strcmp(s->disk, DISK_CARD) ? L("la tarjeta de la Pi", "the Pi's card") : base_name(s->disk);
 	char buf[64];
 	m_nRows = 0;
 	switch (m_Page) {
@@ -385,6 +387,11 @@ void CX16Menu::ReadDir(void)
 	if (!m_pEntries) {
 		return;
 	}
+	if (m_Browse == BrowseImage) {
+		snprintf(m_pEntries[m_nEntries].name, sizeof m_pEntries[0].name, "%s",
+		         L("La tarjeta de la Pi, entera", "The Pi's card, all of it"));
+		m_pEntries[m_nEntries++].special = true;
+	}
 	if (strlen(m_Dir) > 4) {                  /* not the root of the card: offer ".." */
 		strcpy(m_pEntries[m_nEntries].name, "..");
 		m_pEntries[m_nEntries++].dir = true;
@@ -392,6 +399,7 @@ void CX16Menu::ReadDir(void)
 	int first = m_nEntries;
 	DIR dir;
 	FILINFO fi;
+	plat_card_refresh();
 	if (f_opendir(&dir, m_Dir) != FR_OK) {
 		Status("%s", L("No se puede abrir la carpeta", "Cannot open the folder"));
 		return;
@@ -428,12 +436,13 @@ void CX16Menu::StartBrowse(TBrowse what)
 	const char *dir = what == BrowsePrg ? m_pSet->prg_dir : m_pSet->img_dir;
 	const char *file = what == BrowseImage ? m_pSet->disk : what == BrowseCart ? m_pSet->cart : what == BrowseSF2 ? m_pSet->sf2 : "";
 	snprintf(m_Dir, sizeof m_Dir, "%s", dir[0] ? dir : "SD:/");
-	const char *slash = strrchr(file, '/');
+	const char *slash = strrchr(file, '/');   /* (none for the Pi's card) */
 	if (what != BrowseImage && slash) {       /* where the present one is */
 		snprintf(m_Dir, sizeof m_Dir, "%.*s", (int) (slash - file), file);
 	}
 	m_Screen = ScrBrowse;
 	DIR d;
+	plat_card_refresh();
 	if (f_opendir(&d, m_Dir) != FR_OK) {      /* folder gone: the root */
 		strcpy(m_Dir, "SD:/");
 	} else {
@@ -442,7 +451,7 @@ void CX16Menu::StartBrowse(TBrowse what)
 	m_Status[0] = 0;
 	ReadDir();
 	for (int i = 0; slash && i < m_nEntries; i++) {
-		if (!m_pEntries[i].dir && !strcasecmp(m_pEntries[i].name, slash + 1)) m_nSel = i;
+		if (!m_pEntries[i].dir && !m_pEntries[i].special && !strcasecmp(m_pEntries[i].name, slash + 1)) m_nSel = i;
 	}
 }
 
@@ -462,6 +471,27 @@ void CX16Menu::GoUp(void)
 	}
 }
 
+/* The Pi's own card becomes the X16's disk. It is lent right here, to be able to say why not. */
+void CX16Menu::UseCard(void)
+{
+	Save();
+	machine_request_disk(DISK_CARD);
+	for (unsigned i = 0; i < 3000 && !machine_disk_ready(); i++) {   /* (the machine is paused, but attends to this) */
+		machine_service_io();
+		CTimer::SimpleMsDelay(1);
+	}
+	if (!plat_card_lent()) {
+		m_pSet->disk[0] = 0;
+		Status("%s", plat_card_error() == CG_NO_FAT32
+		       ? L("La tarjeta tiene que ser FAT32 con tabla de particiones MBR", "The card must be FAT32 with an MBR partition table")
+		       : L("No se ha podido leer la tarjeta", "The card could not be read"));
+		return;
+	}
+	strcpy(m_pSet->disk, DISK_CARD);
+	m_bNeedReset = false;
+	Close();
+}
+
 void CX16Menu::ActivateBrowse(void)
 {
 	if (m_nSel < 0 || m_nSel >= m_nEntries) return;
@@ -469,6 +499,10 @@ void CX16Menu::ActivateBrowse(void)
 	char path[340];
 	size_t n = strlen(m_Dir);
 	snprintf(path, sizeof path, "%s%s%s", m_Dir, (n && m_Dir[n - 1] == '/') ? "" : "/", e->name);
+	if (e->special) {
+		UseCard();
+		return;
+	}
 	if (e->dir && !strcmp(e->name, "..")) {
 		GoUp();
 		return;
@@ -797,7 +831,11 @@ void CX16Menu::DrawBrowser(void)
 			if (e->size >= 10u << 20) snprintf(size, sizeof size, "%8llu MB", e->size >> 20);
 			else snprintf(size, sizeof size, "%8llu KB", (e->size + 1023) >> 10);
 		}
-		DrawRow(r, m_nTop + r == m_nSel, name, size, e->dir ? C_HI : C_FG, 536);
+		if (e->special) {
+			size[0] = 0;
+			snprintf(name, sizeof name, ">> %s", e->name);
+		}
+		DrawRow(r, m_nTop + r == m_nSel, name, size, e->special ? C_OK : e->dir ? C_HI : C_FG, 536);
 	}
 	if (m_nEntries == 0 || (m_nEntries == 1 && m_pEntries[0].dir)) {
 		m_pDisplay->Text(16, 110, L("(aquí no hay ficheros de este tipo)", "(no files of this kind here)"), C_DIM, C_BG);
@@ -805,7 +843,9 @@ void CX16Menu::DrawBrowser(void)
 	char pos[32];
 	snprintf(pos, sizeof pos, "%d / %d", m_nEntries ? m_nSel + 1 : 0, m_nEntries);
 	m_pDisplay->Text(CX16Display::W - 16 - m_pDisplay->TextWidth(pos), 44, pos, C_DIM, C_BG);
-	Footer(L("Enter: elegir   Izquierda: carpeta de arriba   Esc: volver", "Enter: choose   Left: parent folder   Esc: back"), "");
+	Footer(L("Enter: elegir   Izquierda: carpeta de arriba   Esc: volver", "Enter: choose   Left: parent folder   Esc: back"),
+	       m_nEntries && m_pEntries[m_nSel].special ? L("El X16 usa los ficheros de esta tarjeta, menos los de arranque de la Pi.",
+	                                                    "The X16 uses the files of this card, but not those that start the Pi.") : "");
 }
 
 void CX16Menu::DrawText(void)

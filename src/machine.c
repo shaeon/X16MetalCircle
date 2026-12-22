@@ -110,6 +110,8 @@ static vj_ring_t       *g_ring;
 static vj_producer_t    g_prod;
 static bool             g_have_renderers;
 
+extern uint8_t *CART;
+extern char *Cartridge_nvram_path;
 static volatile int  g_quit, g_pause_req, g_paused, g_reset_req;
 static volatile int  g_fast_load = 1, g_user_warp, g_auto_warp;
 static volatile int  g_disk_attached, g_activity;
@@ -178,6 +180,24 @@ void machine_request_disk(const char *path)
 	__atomic_store_n(&g_disk_state, D_REQ, __ATOMIC_RELEASE);
 }
 
+bool machine_disk_ready(void) { return __atomic_load_n(&g_disk_state, __ATOMIC_ACQUIRE) == D_IDLE; }
+
+/* Core 0: everything the X16 wrote goes to the card now */
+void machine_flush_disk(void)
+{
+	imgcache_t *c = __atomic_load_n(&g_active_cache, __ATOMIC_ACQUIRE);
+	if (c) {
+		imgcache_flush(c);
+	}
+}
+static void card_changed(uint64_t off, const void *data, size_t n)
+{
+	imgcache_t *c = __atomic_load_n(&g_active_cache, __ATOMIC_ACQUIRE);
+	if (c) {
+		imgcache_changed(c, off, data, n);
+	}
+}
+
 /* Core 0 (UI core): read the PRG completely, stage it for the machine core. */
 void machine_request_prg(const char *path, bool run)
 {
@@ -219,6 +239,7 @@ bool machine_service_io(void)
 			g_retire_file = NULL;
 		}
 		if (g_disk_path[0]) {
+			plat_card_own_file(Cartridge_nvram_path);
 			g_new_file = plat_fopen(g_disk_path, true);
 			if (g_new_file) {
 				g_new_cache = imgcache_create(g_new_file, g_cache_budget);
@@ -272,7 +293,6 @@ static volatile unsigned g_ram_req;
 static uint8_t           g_rtc[7];
 extern bool nvram_dirty;
 extern uint8_t nvram[0x40];
-extern uint8_t *CART;
 extern volatile bool cartridge_nvram_dirty;
 
 void machine_set_options(bool c816, bool midline, bool ym_irq)
@@ -328,7 +348,19 @@ bool machine_take_nvram(uint8_t out[64])
 bool machine_insert_cart(const char *path)
 {
 	machine_save_cart();
-	return cartridge_load(path, false) && CART;
+	bool ok = cartridge_load(path, false) && CART;
+	if (ok && !plat_card_lent()) {
+		for (int i = 0; i < CART_MAX_BANKS; i++) {     /* its battery-backed RAM needs its file from the start */
+			if (cartridge_get_bank_type((uint8_t)(32 + i)) >= CART_BANK_UNINITIALIZED_NVRAM) {
+				cartridge_nvram_dirty = true;
+			}
+			if (i + 32 == 255) {
+				break;
+			}
+		}
+		machine_save_cart();
+	}
+	return ok;
 }
 void machine_eject_cart(void)
 {
@@ -746,6 +778,7 @@ void machine_init(const machine_config_t *c)
 			vj_producer_init(&g_prod, g_ring);
 		}
 	}
+	plat_card_hooks(card_changed, machine_flush_disk);
 	memory_init();
 	joystick_init();
 	rtc_init(false);

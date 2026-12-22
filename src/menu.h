@@ -69,6 +69,7 @@ private:
 	void ReadDir(void);
 	void GoUp(void);
 	void ActivateBrowse(void);
+	void UseCard(void);
 
 	void AskText(const char *title, const char *text, unsigned max, int purpose);
 	void StepText(void);

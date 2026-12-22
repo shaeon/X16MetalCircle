@@ -22,9 +22,9 @@ struct imgcache {
 	/* per chunk */
 	volatile uint8_t  *state;       /* CH_ABSENT / CH_PRESENT                */
 	uint32_t          *slot;        /* chunk -> slot (or NONE32)             */
-	uint32_t          *dirty;       /* 4 x u32 bitmap of dirty sectors/chunk */
 	volatile uint8_t  *has_dirty;   /* chunk has any dirty bit               */
-	/* per slot (non-resident mode) */
+	/* per slot */
+	uint32_t          *dirty;       /* 4 x u32: bitmap of its dirty sectors  */
 	uint32_t          *slot_chunk;  /* slot -> chunk (or NONE32)             */
 	uint8_t           *slot_ref;    /* clock reference bit                   */
 	uint32_t           clock_hand;
@@ -39,7 +39,7 @@ struct imgcache {
 	volatile bool      prefetch_on;
 	bool               inline_service;
 	volatile uint32_t  dirty_chunks;
-	uint64_t           last_write_us;
+	volatile uint32_t  last_write_ms, first_write_ms;
 };
 
 static inline void relax(void) { plat_relax(); }
@@ -71,11 +71,16 @@ imgcache_t *imgcache_create(plat_file *f, size_t budget_bytes)
 	}
 	c->state     = calloc(c->nchunks, 1);
 	c->slot      = malloc(sizeof(uint32_t) * c->nchunks);
-	c->dirty     = calloc(c->nchunks, 4 * sizeof(uint32_t));
+	c->dirty     = calloc(c->nslots, 4 * sizeof(uint32_t));
 	c->has_dirty = calloc(c->nchunks, 1);
 	c->slot_chunk = malloc(sizeof(uint32_t) * c->nslots);
 	c->slot_ref   = calloc(c->nslots, 1);
 	if (!c->mem || !c->state || !c->slot || !c->dirty || !c->has_dirty || !c->slot_chunk || !c->slot_ref) {
+		free((void *)c->state); free(c->slot); free(c->dirty); free((void *)c->has_dirty);
+		free(c->slot_chunk); free(c->slot_ref);
+		if (c->mem) {
+			plat_free_big(c->mem);
+		}
 		free(c);
 		return NULL;
 	}
@@ -150,7 +155,7 @@ static void write_back_chunk(imgcache_t *c, uint32_t ch)
 	if (!c->has_dirty[ch]) {
 		return;
 	}
-	uint32_t *bits = &c->dirty[(size_t)ch * 4];
+	uint32_t *bits = &c->dirty[(size_t)c->slot[ch] * 4];
 	uint8_t *base = c->mem + ((size_t)c->slot[ch] << IMGC_CHUNK_SHIFT);
 	uint64_t chunk_off = (uint64_t)ch << IMGC_CHUNK_SHIFT;
 	/* clear flag first: a concurrent machine write re-sets it, and its bits
@@ -234,7 +239,24 @@ bool imgcache_service(imgcache_t *c)
 		did = true;
 	}
 
-	/* 2. keep loading ahead of the last access (whole image if it fits) */
+	/* 2. what was written goes to the card once the machine stops writing for a moment (or
+	 * after a second of writing without a break), before anything that can wait */
+	if (!did && c->dirty_chunks) {
+		uint32_t now = (uint32_t)(plat_micros() / 1000);
+		if (now - c->last_write_ms < 200 && now - c->first_write_ms < 1000) {
+			return false;
+		}
+		for (uint32_t s = 0; s < c->nslots; s++) {
+			uint32_t ch = c->slot_chunk[s];
+			if (ch != NONE32 && c->has_dirty[ch] && c->state[ch] == CH_PRESENT) {
+				write_back_chunk(c, ch);
+				did = true;
+				break;
+			}
+		}
+	}
+
+	/* 3. keep loading ahead of the last access (whole image if it fits) */
 	if (!did && c->prefetch_on) {
 		uint32_t limit = c->resident_all ? c->nchunks : c->nslots / 2;
 		if (c->resident_all ? (c->loaded_count < c->nchunks) : false) {
@@ -262,25 +284,24 @@ bool imgcache_service(imgcache_t *c)
 		}
 	}
 
-	/* 3. write back dirty data when there's nothing urgent */
-	if (!did && c->dirty_chunks) {
-		for (uint32_t ch = 0; ch < c->nchunks; ch++) {
-			if (c->has_dirty[ch] && c->state[ch] == CH_PRESENT) {
-				write_back_chunk(c, ch);
-				did = true;
-				break;
-			}
-		}
-	}
 	return did;
 }
 
 void imgcache_flush(imgcache_t *c)
 {
-	for (uint32_t ch = 0; ch < c->nchunks; ch++) {
-		if (c->has_dirty[ch] && c->state[ch] == CH_PRESENT) {
+	for (uint32_t s = 0; s < c->nslots; s++) {
+		uint32_t ch = c->slot_chunk[s];
+		if (ch != NONE32 && c->has_dirty[ch] && c->state[ch] == CH_PRESENT) {
 			write_back_chunk(c, ch);
 		}
+	}
+}
+
+void imgcache_changed(imgcache_t *c, uint64_t off, const void *buf, size_t n)
+{
+	uint32_t ch = (uint32_t)(off >> IMGC_CHUNK_SHIFT);
+	if (ch < c->nchunks && c->state[ch] == CH_PRESENT) {
+		memcpy(c->mem + ((size_t)c->slot[ch] << IMGC_CHUNK_SHIFT) + (off & (IMGC_CHUNK_SIZE - 1)), buf, n);
 	}
 }
 
@@ -362,9 +383,13 @@ size_t imgcache_write(imgcache_t *c, uint64_t off, const void *buf, size_t n)
 		memcpy(p + in, (const uint8_t *)buf + done, take);
 		/* mark touched sectors dirty */
 		uint32_t s0 = (uint32_t)(in >> 9), s1 = (uint32_t)((in + take - 1) >> 9);
-		uint32_t *bits = &c->dirty[(size_t)ch * 4];
+		uint32_t *bits = &c->dirty[(size_t)c->slot[ch] * 4];
 		for (uint32_t s = s0; s <= s1; s++) {
 			__atomic_fetch_or(&bits[s >> 5], 1u << (s & 31), __ATOMIC_ACQ_REL);
+		}
+		c->last_write_ms = (uint32_t)(plat_micros() / 1000);
+		if (!c->dirty_chunks) {
+			c->first_write_ms = c->last_write_ms;
 		}
 		if (!c->has_dirty[ch]) {
 			c->has_dirty[ch] = 1;

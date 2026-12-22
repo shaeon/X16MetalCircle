@@ -26,6 +26,7 @@ extern "C" {
 #include "hdmi_aspect.h"
 size_t plat_reserve_big(size_t bytes);
 }
+void PlatSetFileSystem(FATFS *fs);        /* platform_circle.cpp */
 
 #define CFG_DIR   "SD:/x16"
 #define CFG_FILE  "SD:/x16/x16.cfg"
@@ -114,6 +115,7 @@ bool CKernel::Initialize(void)
 		m_Logger.Write("x16metal", LogError, "cannot mount the SD card");
 		return false;
 	}
+	PlatSetFileSystem(&m_FileSystem);
 	if (!m_Console.Initialize())         return false;
 	CGlueStdioInit(m_Console);
 
@@ -202,6 +204,9 @@ void CKernel::LogHeat(unsigned nSeconds)
 	uint32_t under, over;
 	audio_glitches(&under, &over);
 	size_t n = strlen(m_LogText);
+	if (n > sizeof m_LogText - 200) {
+		return;                           /* full: the X16 has had the card for a long time */
+	}
 	snprintf(m_LogText + n, sizeof m_LogText - n, "%u;%u;%u;%u;%u;%u;%u;%u;%s;%s;0x%X;%u;%u;%u;%u\n",
 	         nSeconds, m_nTemp, m_nMHz, m_nLoad[0], m_nLoad[1], m_nLoad[2], m_nLate, m_pDisplay->Completed(),
 	         machine_is_paused() ? "menu" : machine_warping() ? "warp" : "run",
@@ -213,7 +218,7 @@ void CKernel::LogHeat(unsigned nSeconds)
 	 * for a moment when the picture hardly moves (10 minutes at most). */
 	unsigned drawn = m_pDisplay->Completed() - m_nLogDrawn;
 	m_nLogDrawn += drawn;
-	if (++m_nLogRows < 6 || (drawn > 150 && !machine_is_paused() && m_nLogRows < 60)) {
+	if (plat_card_lent() || ++m_nLogRows < 6 || (drawn > 150 && !machine_is_paused() && m_nLogRows < 60)) {
 		return;
 	}
 	m_nLogRows = 0;
@@ -401,6 +406,14 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		}
 		if (m_pMenu->Step()) {
 			machine_save_cart();
+			if (plat_card_lent()) {               /* take the card back first */
+				machine_request_disk("");
+				for (unsigned i = 0; i < 200 && plat_card_lent(); i++) {
+					machine_service_io();
+					CTimer::SimpleMsDelay(1);
+				}
+			}
+			machine_flush_disk();
 			SettingsApplyBootConfig(&m_Settings);
 			SettingsApplyKeymap(&m_Settings);
 			return ShutdownReboot;

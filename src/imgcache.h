@@ -56,6 +56,9 @@ bool imgcache_service(imgcache_t *c);
 /* write back everything dirty (service thread or while the machine is paused) */
 void imgcache_flush(imgcache_t *c);
 
+/* the owner of the card changed this part of it: update the copy in RAM, if any (service thread) */
+void imgcache_changed(imgcache_t *c, uint64_t off, const void *buf, size_t n);
+
 /* if set, imgcache_read() drives the service itself while it waits */
 void imgcache_set_inline_service(imgcache_t *c, bool on);
 /* stop background prefetching (e.g. while the menu uses the SD card) */

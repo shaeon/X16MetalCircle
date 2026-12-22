@@ -52,6 +52,11 @@ bool plat_fsave(const char *path, const void *data, size_t n)
 	bool ok = fwrite(data, 1, n, f) == n;
 	return fclose(f) == 0 && ok;
 }
+bool plat_card_lent(void) { return false; }
+bool plat_card_may_write(uint32_t lba) { (void)lba; return true; }
+bool plat_card_allows(uint32_t lba, const uint8_t *data, const uint8_t *old) { (void)lba; (void)data; (void)old; return true; }
+void plat_card_own_file(const char *path) { (void)path; }
+void plat_card_hooks(void (*c)(uint64_t, const void *, size_t), void (*f)(void)) { (void)c; (void)f; }
 void *plat_alloc_big(size_t bytes) { return calloc(1, bytes); }
 void plat_free_big(void *p) { free(p); }
 

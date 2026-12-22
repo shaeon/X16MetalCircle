@@ -53,3 +53,6 @@ gcc -std=gnu11 -O1 -Wall -I$R/src $R/tests/host/test_governor.c $R/src/governor.
 # one frame per refresh of the display
 gcc -std=gnu11 -O1 -Wall -I$R/src $R/tests/host/test_framesync.c $R/src/framesync.c -o sync_test
 ./sync_test && echo "PASS: display synchronisation"
+
+# the Pi card as the disk of the X16
+sh $R/tests/host/test_cardguard.sh
