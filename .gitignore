@@ -1,0 +1,4 @@
+build/
+sdcard/
+*.o
+kernel8.img

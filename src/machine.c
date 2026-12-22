@@ -1,0 +1,707 @@
+/*
+ * machine.c - the Commander X16 machine loop (Pi core 1) and its control API.
+ *
+ * Derived from x16-emulator src/main.c (BSD 2-clause, (c) Michael Steil and
+ * contributors); the loop is restructured for the bare-metal port:
+ *
+ *  - device stepping is batched: the CPU runs a handful of instructions, then
+ *    VIA/VERA/audio/I2C/RTC are advanced by the accumulated clock count.  A hook
+ *    in memory.c catches up the devices before every I/O-page ($9Fxx) access, so
+ *    software sees exactly the state it would see with per-instruction stepping.
+ *    Only the *delivery* of an IRQ that rises purely through the passage of time
+ *    can be late (by under BATCH_MAX CPU clocks, i.e. about 3 us at 8 MHz).
+ *  - the VERA is split: this core keeps the register/IRQ/sprite-collision state
+ *    ("MAIN" role) and journals every VERA event to a lock-free ring; renderer
+ *    replicas on cores 2 and 3 replay it and draw their share of the lines.
+ *  - nothing here touches the SD card.  Core 0 owns all FatFs/EMMC access
+ *    (machine_service_io) and hands over data through memory.
+ *
+ * License: GPL-3.0-or-later (part of x16metal)
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+#include "SDL.h"
+#include "glue.h"
+#include "memory.h"
+#include "via.h"
+#include "vera_spi.h"
+#include "serial.h"
+#include "video.h"
+#include "audio.h"
+#include "i2c.h"
+#include "rtc.h"
+#include "smc.h"
+#include "sdcard.h"
+#include "keyboard.h"
+#include "joystick.h"
+#include "midi.h"
+#include "ieee.h"
+#include "ymglue.h"
+#include "iso_8859_15.h"
+#include "utf8.h"
+#include "rom_symbols.h"
+#include "cpu/fake6502.h"
+
+#include "machine.h"
+#include "platform.h"
+#include "idle.h"
+#include "imgcache.h"
+#include "fileio.h"
+#include "video_render.h"
+
+/* ------------------------------------------------------------------ */
+/* globals formerly defined by upstream main.c                         */
+/* ------------------------------------------------------------------ */
+bool debugger_enabled = false;
+char *paste_text = NULL;
+char *clipboard_buffer = NULL;
+char paste_text_data[65536];
+bool pasting_bas = false;
+uint16_t num_banks = 1;
+uint16_t num_ram_banks = 64;
+bool log_video = false, log_speed = false, log_keyboard = false;
+bool warp_mode = false;
+bool warp_pastes = false;
+bool grab_mouse = false;
+echo_mode_t echo_mode = ECHO_MODE_NONE;
+bool save_on_exit = false;
+bool disable_emu_cmd_keys = false;
+bool has_serial = false;
+bool no_ieee_intercept = false;
+bool has_via2 = false;
+gif_recorder_state_t record_gif = RECORD_GIF_DISABLED;
+char *gif_path = NULL;
+uint8_t *fsroot_path = NULL;
+uint8_t *startin_path = NULL;
+uint8_t keymap = 0;
+bool testbench = false;
+bool enable_midline = false;
+bool ym2151_irq_support = false;
+bool has_midi_card = false;
+uint16_t midi_card_addr = 0;
+bool using_hostfs = false;
+uint8_t MHZ = 8;
+int instruction_counter;
+SDL_RWops *prg_file;
+bool prg_finished_loading;
+int prg_override_start = -1;
+bool run_after_load = false;
+bool pwr_long_press = false;
+bool is_gen2 = false;
+char window_title[1] = "";
+
+void machine_dump(const char *reason) { (void)reason; }
+void main_shutdown(void) {}
+void init_audio(void) {}
+void stop6502(uint16_t pc, uint8_t op) { (void)pc; (void)op; }
+void mouse_state_init(void) { kernal_mouse_enabled = false; }
+
+/* ------------------------------------------------------------------ */
+/* state shared with the other cores                                   */
+/* ------------------------------------------------------------------ */
+static machine_config_t cfg;
+static vj_ring_t       *g_ring;
+static vj_producer_t    g_prod;
+static bool             g_have_renderers;
+
+static volatile int  g_quit, g_pause_req, g_paused, g_reset_req;
+static volatile int  g_fast_load = 1, g_user_warp, g_auto_warp;
+static volatile int  g_disk_attached, g_activity;
+static volatile uint64_t g_frames;
+static volatile unsigned g_mhz_req;
+
+/* UI -> machine input ring (single producer: core 0) */
+typedef struct { uint8_t type; uint8_t a; int16_t x, y; } in_ev_t;
+#define IN_N 512u
+static in_ev_t g_in[IN_N];
+static volatile uint32_t g_in_head, g_in_tail;
+
+static void in_push(in_ev_t e)
+{
+	uint32_t h = g_in_head;
+	if (h - __atomic_load_n(&g_in_tail, __ATOMIC_ACQUIRE) >= IN_N) {
+		return; /* machine not running (paused): drop */
+	}
+	g_in[h % IN_N] = e;
+	__atomic_store_n(&g_in_head, h + 1, __ATOMIC_RELEASE);
+}
+
+void machine_post_key(bool down, uint16_t hid) { in_push((in_ev_t){1, down, (int16_t)hid, 0}); }
+void machine_post_mouse(int dx, int dy, uint8_t b, int w)
+{
+	in_push((in_ev_t){2, b, (int16_t)dx, (int16_t)dy});
+	if (w) {
+		in_push((in_ev_t){4, 0, (int16_t)w, 0});
+	}
+}
+void machine_post_pad(unsigned slot, bool conn, uint16_t pressed)
+{
+	in_push((in_ev_t){3, (uint8_t)((slot & 0x7f) | (conn ? 0x80 : 0)), (int16_t)pressed, 0});
+}
+
+/* ------------------------------------------------------------------ */
+/* disk image + PRG hand-over (core 0 <-> core 1)                      */
+/* ------------------------------------------------------------------ */
+enum { D_IDLE = 0, D_REQ, D_RETIRE, D_OPENING, D_READY };
+static volatile int  g_disk_state = D_IDLE;
+static char          g_disk_req_path[256];
+static char          g_disk_path[256];       /* currently attached (machine) */
+static imgcache_t   *g_cache;                /* active, machine-owned        */
+static plat_file    *g_cache_file;
+static imgcache_t   *g_retire_cache;         /* handed to core 0 to destroy  */
+static plat_file    *g_retire_file;
+static imgcache_t   *g_new_cache;            /* produced by core 0           */
+static plat_file    *g_new_file;
+static imgcache_t *volatile g_active_cache;  /* what core 0 services         */
+static size_t        g_cache_budget = 256u << 20;
+
+enum { P_IDLE = 0, P_REQ };
+static volatile int g_prg_state = P_IDLE;
+static bool g_prg_run;
+static char g_prg_name[] = "/x16metal/prg";
+static bool prg_done = true;
+
+void machine_request_disk(const char *path)
+{
+	while (__atomic_load_n(&g_disk_state, __ATOMIC_ACQUIRE) != D_IDLE) {
+		plat_relax();
+	}
+	strncpy(g_disk_req_path, path ? path : "", sizeof(g_disk_req_path) - 1);
+	g_disk_req_path[sizeof(g_disk_req_path) - 1] = 0;
+	__atomic_store_n(&g_disk_state, D_REQ, __ATOMIC_RELEASE);
+}
+
+/* Core 0 (UI core): read the PRG completely, stage it for the machine core. */
+void machine_request_prg(const char *path, bool run)
+{
+	plat_file *f = plat_fopen(path, false);
+	if (!f) {
+		plat_log("PRG: cannot open %s\n", path);
+		return;
+	}
+	uint64_t sz = plat_fsize(f);
+	uint8_t *buf = (sz > 0 && sz < (4u << 20)) ? malloc((size_t)sz) : NULL;
+	if (!buf || plat_fread_at(f, 0, buf, (size_t)sz) != (size_t)sz) {
+		plat_log("PRG: read error %s\n", path);
+		free(buf);
+		plat_fclose(f);
+		return;
+	}
+	plat_fclose(f);
+	while (__atomic_load_n(&g_prg_state, __ATOMIC_ACQUIRE) != P_IDLE) {
+		plat_relax();
+	}
+	fileio_stage_mem(g_prg_name, buf, (size_t)sz);
+	g_prg_run = run;
+	__atomic_store_n(&g_prg_state, P_REQ, __ATOMIC_RELEASE);
+}
+
+/* Core 0 main loop body: all SD card access for the disk lives here.
+ * Returns true if it did work (the caller then skips idling). */
+bool machine_service_io(void)
+{
+	bool did = false;
+	int st = __atomic_load_n(&g_disk_state, __ATOMIC_ACQUIRE);
+	if (st == D_RETIRE) {
+		if (g_retire_cache) {
+			imgcache_destroy(g_retire_cache);
+			g_retire_cache = NULL;
+		}
+		if (g_retire_file) {
+			plat_fclose(g_retire_file);
+			g_retire_file = NULL;
+		}
+		if (g_disk_path[0]) {
+			g_new_file = plat_fopen(g_disk_path, true);
+			if (g_new_file) {
+				g_new_cache = imgcache_create(g_new_file, g_cache_budget);
+				if (!g_new_cache) {
+					plat_fclose(g_new_file);
+					g_new_file = NULL;
+				}
+			}
+			if (!g_new_cache) {
+				plat_log("disk: cannot open %s\n", g_disk_path);
+				g_disk_path[0] = 0;
+			}
+		}
+		__atomic_store_n(&g_disk_state, D_READY, __ATOMIC_RELEASE);
+		return true;
+	}
+	imgcache_t *c = __atomic_load_n(&g_active_cache, __ATOMIC_ACQUIRE);
+	if (c) {
+		did = imgcache_service(c);
+	}
+	return did;
+}
+
+uint64_t machine_journal_stalls(void) { return g_have_renderers ? g_prod.stalls : 0; }
+uint16_t machine_pc(void) { return regs.pc; }
+bool machine_has_renderers(void) { return g_have_renderers; }
+
+unsigned machine_disk_cache_percent(void)
+{
+	imgcache_t *c = __atomic_load_n(&g_active_cache, __ATOMIC_ACQUIRE);
+	return c ? imgcache_loaded_percent(c) : 0;
+}
+bool machine_disk_attached(void) { return g_disk_attached; }
+bool machine_activity(void) { return g_activity; }
+bool machine_warping(void) { return warp_mode; }
+uint64_t machine_frames(void) { return g_frames; }
+bool machine_is_paused(void) { return g_paused; }
+
+void machine_request_reset(void) { g_reset_req = 1; }
+void machine_request_pause(bool p) { g_pause_req = p; }
+void machine_request_quit(void) { g_quit = 1; }
+void machine_set_fast_load(bool on) { g_fast_load = on; }
+void machine_set_mhz(unsigned m) { g_mhz_req = m; }
+void machine_set_cache_mb(unsigned mb) { g_cache_budget = (size_t)(mb ? mb : 256) << 20; }
+
+/* machine side of the hand-over, run at frame boundaries / while paused */
+static void machine_reset_all(void);
+
+static void apply_disk_requests(void)
+{
+	int st = __atomic_load_n(&g_disk_state, __ATOMIC_ACQUIRE);
+	if (st == D_REQ) {
+		sdcard_detach();
+		fileio_unregister_image();
+		__atomic_store_n(&g_active_cache, NULL, __ATOMIC_RELEASE);
+		g_retire_cache = g_cache;
+		g_retire_file = g_cache_file;
+		g_cache = NULL;
+		g_cache_file = NULL;
+		g_disk_attached = 0;
+		strncpy(g_disk_path, g_disk_req_path, sizeof(g_disk_path) - 1);
+		__atomic_store_n(&g_disk_state, D_RETIRE, __ATOMIC_RELEASE);
+	} else if (st == D_READY) {
+		g_cache = g_new_cache;
+		g_cache_file = g_new_file;
+		g_new_cache = NULL;
+		g_new_file = NULL;
+		if (g_cache) {
+			fileio_register_image(g_disk_path, g_cache);
+			__atomic_store_n(&g_active_cache, g_cache, __ATOMIC_RELEASE);
+			sdcard_set_path(g_disk_path);
+			g_disk_attached = sdcard_attached;
+		}
+		__atomic_store_n(&g_disk_state, D_IDLE, __ATOMIC_RELEASE);
+		machine_reset_all();   /* a new card means a fresh boot */
+	}
+	if (__atomic_load_n(&g_prg_state, __ATOMIC_ACQUIRE) == P_REQ) {
+		if (prg_file) {
+			SDL_RWclose(prg_file);
+			prg_file = NULL;
+		}
+		prg_file = SDL_RWFromFile(g_prg_name, "rb");
+		prg_finished_loading = false;
+		prg_override_start = -1;
+		run_after_load = g_prg_run;
+		prg_done = (prg_file == NULL);
+		pasting_bas = false;
+		paste_text = NULL;
+		__atomic_store_n(&g_prg_state, P_IDLE, __ATOMIC_RELEASE);
+		machine_reset_all();
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* VERA journal hooks (called from video.c, MAIN role)                 */
+/* ------------------------------------------------------------------ */
+void vera_main_hook_write(uint8_t reg, uint8_t value)
+{
+	if (g_have_renderers) {
+		vj_push_write(&g_prod, reg, value);
+	}
+}
+void vera_main_hook_read(uint8_t reg)
+{
+	if (g_have_renderers) {
+		vj_push_read(&g_prod, reg);
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* reset / nmi / paste                                                 */
+/* ------------------------------------------------------------------ */
+void machine_reset(void)
+{
+	i2c_reset_state();
+	ieee_init();
+	memory_reset();
+	vera_spi_init();
+	via1_init();
+	if (has_via2) {
+		via2_init();
+	}
+	if (g_have_renderers) {
+		vj_push(&g_prod, VJ_RESET, MHZ);
+	}
+	video_reset();
+	mouse_state_init();
+	reset6502(regs.is65c816);
+	midi_serial_init();
+}
+
+void machine_nmi(void) { nmi6502(); }
+
+void machine_paste(char *s, bool handle_free)
+{
+	if (s) {
+		paste_text = s;
+		if (handle_free) {
+			clipboard_buffer = s;
+		}
+		pasting_bas = true;
+		if (warp_pastes) {
+			warp_mode = true;
+		}
+	}
+}
+
+void machine_toggle_warp(void) { g_user_warp = !g_user_warp; }
+
+static uint32_t g_old_ticks, g_pending_irq_check;
+
+static void machine_reset_all(void)
+{
+	if (g_mhz_req) {
+		MHZ = (uint8_t)g_mhz_req;
+		g_mhz_req = 0;
+	}
+	machine_reset();
+	g_old_ticks = clockticks6502;
+}
+
+/* ------------------------------------------------------------------ */
+/* batched device stepping                                             */
+/* ------------------------------------------------------------------ */
+#define BATCH_MAX 24u
+static bool g_new_frame;       /* a frame finished during a device step       */
+static bool g_irq_line;
+static bool g_io_touched;
+static bool g_in_sync;
+
+static inline bool compute_irq(void)
+{
+	return video_get_irq_out() || via1_irq() || (has_via2 && via2_irq()) ||
+	       (has_midi_card && midi_serial_irq());
+}
+
+static void step_devices(uint32_t clocks)
+{
+	via1_step(clocks);
+	vera_spi_step(MHZ, clocks);
+	if (has_serial) {
+		serial_step(clocks);
+	}
+	if (has_via2) {
+		via2_step(clocks);
+	}
+	if (g_have_renderers) {
+		vj_push_step(&g_prod, clocks);
+	}
+	g_new_frame |= video_step(MHZ, clocks, false);
+	/* i2c_step() only reacts to changes of the port pins, which happen on VIA
+	 * writes (each preceded by a sync), so once per batch is equivalent to once
+	 * per clock. */
+	if (clocks) {
+		i2c_step();
+	}
+	rtc_step(clocks);
+	audio_step(clocks);
+	midi_serial_step(clocks);
+}
+
+void machine_sync_devices(void)
+{
+	if (g_in_sync) {
+		return;
+	}
+	g_in_sync = true;
+	uint32_t clocks = clockticks6502 - g_old_ticks;
+	if (clocks) {
+		g_old_ticks = clockticks6502;
+		step_devices(clocks);
+	}
+	g_io_touched = true;
+	g_in_sync = false;
+}
+
+/* ------------------------------------------------------------------ */
+/* input, pacing, frame boundary                                       */
+/* ------------------------------------------------------------------ */
+static void drain_input(void)
+{
+	uint32_t t = g_in_tail, h = __atomic_load_n(&g_in_head, __ATOMIC_ACQUIRE);
+	static uint8_t buttons;
+	while (t != h) {
+		in_ev_t e = g_in[t % IN_N];
+		t++;
+		switch (e.type) {
+		case 1:
+			handle_keyboard(e.a != 0, 0, (SDL_Scancode)(uint16_t)e.x);
+			break;
+		case 2: {
+			if (e.x || e.y) {
+				mouse_move(e.x, e.y);
+			}
+			for (int b = 0; b < 3; b++) {
+				bool was = buttons & (1 << b), now = e.a & (1 << b);
+				if (now && !was) {
+					mouse_button_down(b);
+				} else if (!now && was) {
+					mouse_button_up(b);
+				}
+			}
+			buttons = e.a;
+			break;
+		}
+		case 3:
+			joystick_set_pad(e.a & 0x7f, (e.a & 0x80) != 0, (uint16_t)e.x);
+			break;
+		case 4:
+			mouse_set_wheel((int8_t)e.x);
+			break;
+		}
+	}
+	__atomic_store_n(&g_in_tail, t, __ATOMIC_RELEASE);
+}
+
+static uint64_t g_deadline;
+static volatile unsigned g_load_pct;
+static uint64_t g_load_t0, g_load_wait;
+unsigned machine_load_pct(void) { return g_load_pct; }
+#define FRAME_US 16800u   /* 800*525 pixel clocks at 25 MHz */
+
+static void pace_reset(void) { g_deadline = plat_micros(); }
+
+static void update_warp(void)
+{
+	bool auto_w = g_fast_load && activity_led;
+	bool want = g_user_warp || auto_w;
+	g_auto_warp = auto_w;
+	g_activity = activity_led != 0;
+	if (want != warp_mode) {
+		warp_mode = want;
+		if (g_have_renderers) {
+			vj_push(&g_prod, VJ_WARP, want);
+		}
+		pace_reset();
+	}
+}
+
+/* returns true if the machine should keep running */
+static bool frame_boundary(void)
+{
+	g_frames++;
+	update_warp();
+	drain_input();
+	apply_disk_requests();
+	if (g_reset_req) {
+		g_reset_req = 0;
+		machine_reset_all();
+	}
+	if (g_pause_req) {
+		if (g_have_renderers) {
+			vj_publish(&g_prod);
+		}
+		g_paused = 1;
+		unsigned pause_spins = 0;
+		while (g_pause_req && !g_quit) {
+			apply_disk_requests();
+			if (g_reset_req) {
+				g_reset_req = 0;
+				machine_reset_all();
+			}
+			x16_wait(&pause_spins);          /* menu open: sleep until resumed */
+		}
+		g_paused = 0;
+		g_old_ticks = clockticks6502;
+		pace_reset();
+	}
+	{
+		uint64_t now = plat_micros();
+		if (now - g_load_t0 >= 1000000) {      /* once a second: busy = time not spent waiting */
+			uint64_t span = now - g_load_t0;
+			g_load_pct = span && g_load_t0 ? (unsigned)(100 - (g_load_wait * 100 / span)) : 0;
+			g_load_t0 = now;
+			g_load_wait = 0;
+		}
+	}
+	if (!warp_mode) {
+		g_deadline += FRAME_US;
+		uint64_t now = plat_micros();
+		if (now + 50000 < g_deadline + 0) {
+			g_deadline = now;                    /* clock jumped back */
+		}
+		if (now > g_deadline + 50000) {
+			g_deadline = now;                    /* fell behind: resync */
+		} else {
+			uint64_t w0 = plat_micros();
+			for (;;) {                           /* wait for the next frame slot: sleep, then spin the last 120 us */
+				uint64_t t = plat_micros();
+				if (t >= g_deadline) {
+					break;
+				}
+				if (g_deadline - t > 120) {
+					x16_sleep_hint();
+				} else {
+					plat_relax();
+				}
+			}
+			g_load_wait += plat_micros() - w0;
+		}
+	} else {
+		pace_reset();
+	}
+	return !g_quit;
+}
+
+/* ------------------------------------------------------------------ */
+/* init and the main loop                                              */
+/* ------------------------------------------------------------------ */
+#include "kernal_status.inc"
+#include "ieee_intercept.inc"
+
+void machine_init(const machine_config_t *c)
+{
+	cfg = *c;
+	num_ram_banks = (uint16_t)(c->ram_banks ? c->ram_banks : 64);
+	MHZ = (uint8_t)(c->mhz ? c->mhz : 8);
+	keymap = (uint8_t)c->keymap;
+	g_fast_load = c->fast_load;
+	if (c->rom && c->rom_size) {
+		memcpy(ROM, c->rom, c->rom_size < (unsigned)ROM_SIZE ? c->rom_size : (unsigned)ROM_SIZE);
+	}
+	g_have_renderers = c->renderers > 0;
+	if (g_have_renderers) {
+		g_ring = (vj_ring_t *)calloc(1, sizeof(vj_ring_t));   /* ordinary heap: NOT the disk-cache arena */
+		if (!g_ring) {
+			g_have_renderers = false;
+		} else {
+			vj_ring_init(g_ring, c->renderers);
+			vj_producer_init(&g_prod, g_ring);
+		}
+	}
+	memory_init();
+	joystick_init();
+	rtc_init(false);
+	audio_init(c->audio_rate ? c->audio_rate : 48000, c->audio_buffers ? (int)c->audio_buffers : 8);
+}
+
+vj_ring_t *machine_journal(void) { return g_ring; }
+
+void machine_run(void)
+{
+	machine_reset_all();
+	instruction_counter = 0;
+	pace_reset();
+	uint32_t irq_line = 0;
+	(void)irq_line;
+	g_irq_line = false;
+
+	for (;;) {
+		if (smc_requested_reset) {
+			machine_reset_all();
+		}
+
+		if (regs.pc >= 0xFEA8 && handle_ieee_intercept()) {
+			/* intercept consumed no CPU time but may have changed state */
+			g_io_touched = true;
+			continue;
+		}
+
+		instruction_counter += waiting ^ 0x1;
+		step6502();
+
+		if (clockticks6502 - g_old_ticks >= BATCH_MAX) {
+			machine_sync_devices();
+		}
+		if (g_io_touched) {
+			g_io_touched = false;
+			g_irq_line = compute_irq();
+		}
+		if (g_new_frame) {
+			g_new_frame = false;
+			if (!frame_boundary()) {
+				break;
+			}
+			g_irq_line = compute_irq();
+		}
+		if (g_irq_line) {
+			irq6502();
+		}
+
+		if (regs.pc == 0xffff) {
+			/* CPU ran away; stay alive so the menu still works */
+			regs.pc = 0xfffc; /* will be reloaded by reset */
+			machine_reset_all();
+		}
+
+		if (regs.pc >= 0xff68 && (!is_gen2 || regs.k == 0) && is_kernal()) {
+			if (regs.pc == 0xff68) {
+				kernal_mouse_enabled = !!regs.a;
+			}
+			if (regs.pc == 0xffcf) {
+				if (prg_file && !prg_done) {
+					int loadlen;
+					if (prg_override_start >= 0) {
+						loadlen = snprintf(paste_text_data, sizeof(paste_text_data),
+						                   "LOAD\":*\",%d,1,$%04X\r", ieee_unit, prg_override_start);
+					} else {
+						loadlen = snprintf(paste_text_data, sizeof(paste_text_data),
+						                   "LOAD\":*\",%d,1\r", ieee_unit);
+					}
+					paste_text = paste_text_data;
+					prg_done = true;
+					if (run_after_load) {
+						if (prg_override_start >= 0) {
+							snprintf(paste_text_data + loadlen, sizeof(paste_text_data) - loadlen,
+							         "SYS$%04X\r", prg_override_start);
+						} else {
+							snprintf(paste_text_data + loadlen, sizeof(paste_text_data) - loadlen, "RUN\r");
+						}
+					}
+				}
+				if (paste_text) {
+					pasting_bas = true;
+					if (warp_pastes) {
+						warp_mode = true;
+					}
+				}
+			}
+		}
+
+		while (pasting_bas && BRAM[NDX - 0xa000] < 10 && !(regs.status & 0x04)) {
+			uint32_t c;
+			int e = 0;
+			if (paste_text[0] == '\\' && paste_text[1] == 'X' && paste_text[2] && paste_text[3]) {
+				uint8_t hi = strtol((char[]){paste_text[2], 0}, NULL, 16);
+				uint8_t lo = strtol((char[]){paste_text[3], 0}, NULL, 16);
+				c = hi << 4 | lo;
+				paste_text += 4;
+			} else {
+				paste_text = utf8_decode(paste_text, &c, &e);
+				c = iso8859_15_from_unicode(c);
+			}
+			if (c && !e) {
+				BRAM[KEYD - 0xa000 + BRAM[NDX - 0xa000]] = c;
+				BRAM[NDX - 0xa000]++;
+			} else {
+				pasting_bas = false;
+				paste_text = NULL;
+				clipboard_buffer = NULL;
+			}
+		}
+	}
+
+	if (g_have_renderers) {
+		vj_push(&g_prod, VJ_QUIT, 0);
+		vj_publish(&g_prod);
+	}
+}

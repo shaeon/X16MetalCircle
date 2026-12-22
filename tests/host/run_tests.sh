@@ -1,0 +1,47 @@
+#!/bin/sh
+# Host test: builds the portable core with gcc and checks (a) the disk cache,
+# (b) that 1 and 2 VERA renderer replicas produce bit-identical frames.
+set -e
+R=$(cd "$(dirname "$0")/../.." && pwd); B=${TMPDIR:-/tmp}/x16host.$$; mkdir -p "$B"; cd "$B"
+INC="-I$R/shim -I$R/x16core -I$R/x16core/cpu -I$R/src -I$R/tests/host"
+for f in $R/src/idle.c $R/src/machine.c $R/src/render_core.c $R/src/imgcache.c $R/src/fileio.c $R/src/ieee_prg.c \
+         $(ls $R/x16core/*.c | grep -v '/memory.c$') $R/tests/host/platform_host.c $R/tests/host/test_host.c; do
+  gcc -std=gnu11 -O2 -w $INC -c $f -o $(basename $f .c).o
+done
+for f in $R/x16core/ymglue.cpp $R/x16core/ymfm/ymfm_opm.cpp; do
+  g++ -O2 -w -I$R/shim -I$R/x16core -I$R/x16core/ymfm -c $f -o $(basename $f .cpp).o
+done
+sh $R/tools/dup_replica.sh objcopy video_render.o video_render_c1.o
+g++ *.o -o test_host -lpthread -lm
+./test_host cache
+./test_host run 1 600 one.txt
+./test_host run 2 600 two.txt
+cmp one.txt two.txt && echo "PASS: 1 and 2 renderers give identical frames"
+
+# YM2151 idle skip: silence stays silent, and a note after the idle period sounds like the reference
+for v in skip ref; do
+  D=""; [ $v = ref ] && D="-DYM_NOSKIP"
+  g++ -O2 -w $D -I$R/shim -I$R/x16core -I$R/x16core/ymfm $R/tests/host/test_ym.cpp $R/x16core/ymglue.cpp $R/x16core/ymfm/ymfm_opm.cpp -o ym_$v
+  YM_OUT=ym_$v.bin ./ym_$v
+done
+python3 - <<'PY'
+import struct,sys
+def load(n):
+    d=open(n,"rb").read(); sec=struct.unpack("Q",d[:8])[0]; a=struct.unpack("%dh"%((len(d)-8)//2),d[8:]); return sec,a
+s1,a=load("ym_skip.bin"); s2,b=load("ym_ref.bin")
+assert s1==s2 and len(a)==len(b)
+# 1. everything before the second note is bit-identical (including the silent stretch)
+if a[:s1]!=b[:s1]: print("FAIL: output differs before the second note"); sys.exit(1)
+# 2. the silent stretch really is silent
+tail=a[s1-2*40000:s1]
+if any(tail): print("FAIL: not silent while idle"); sys.exit(1)
+# 3. the second note matches the reference closely (the chip's free-running counters were paused)
+peak=max(abs(x) for x in b[s1:]); diff=max(abs(x-y) for x,y in zip(a[s1:],b[s1:]))
+print("YM idle skip: peak %d, max difference after idle %d (%.2f%%)"%(peak,diff,100.0*diff/peak))
+sys.exit(0 if peak>1000 and diff<=0.05*peak else 1)
+PY
+echo "PASS: YM idle skip"
+
+# HDMI AVI InfoFrame patcher against a simulated register file (VIC 1, aspect bits, checksum, refusals)
+g++ -O1 -w -I$R/tests/host/stubs -I$R/src $R/tests/host/test_avi.cpp $R/src/hdmi_aspect.cpp -o avi_test
+./avi_test

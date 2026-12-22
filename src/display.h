@@ -1,0 +1,52 @@
+/* display.h - 640x480x32 frame buffer with 3 emulator pages + 1 menu page */
+#ifndef X16METAL_DISPLAY_H
+#define X16METAL_DISPLAY_H
+
+#include <circle/bcmframebuffer.h>
+#include <circle/chargenerator.h>
+#include <circle/types.h>
+
+class CX16Display
+{
+public:
+	enum { W = 640, H = 480, PAGES = 3, MENU_PAGE = 3 };
+
+	explicit CX16Display(unsigned nRenderers);
+	boolean Initialize(void);
+	static CX16Display *Get(void) { return s_pThis; }
+
+	/* renderer cores (2, 3) */
+	u8  *AcquirePage(unsigned seq, unsigned *pitch);
+	void ReleasePage(unsigned renderer, unsigned seq);
+
+	/* core 0 */
+	void Poll(void);                     /* flip to the newest finished frame */
+	void ShowMenu(boolean show);
+	boolean MenuShown(void) const { return m_bMenu; }
+	unsigned Completed(void) const { return m_nComplete; }
+
+	/* menu page drawing (core 0) */
+	void Clear(u32 color);
+	void FillRect(int x, int y, int w, int h, u32 color);
+	void Text(int x, int y, const char *s, u32 fg, u32 bg, int scale = 1);
+	int  TextWidth(const char *s, int scale = 1) const;
+	int  CharH(int scale = 1) const { return (int) m_Font.GetCharHeight() * scale; }
+	void Present(void);                  /* make the menu page visible */
+
+private:
+	u32 *PageBase(unsigned page) const;
+
+	unsigned m_nRenderers;
+	int m_nFbW, m_nFbH;           /* frame buffer size: always 640x480 */
+	CBcmFrameBuffer *m_pFB;
+	CCharGenerator m_Font;
+	u8 *m_pBase;
+	unsigned m_nPitch;
+	volatile unsigned m_nDone[8];
+	volatile unsigned m_nComplete;       /* number of finished frames         */
+	volatile unsigned m_nShown;          /* frames flipped to the screen      */
+	boolean m_bMenu;
+	static CX16Display *s_pThis;
+};
+
+#endif

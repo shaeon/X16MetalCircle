@@ -1,0 +1,47 @@
+#
+# Makefile - x16metal (bare-metal Commander X16 emulator for Raspberry Pi 3, AArch64)
+#
+# Use ./build.sh (it fetches circle-stdlib and builds Circle first), or:
+#   make CIRCLESTDLIB=/path/to/configured/circle-stdlib
+#
+CIRCLESTDLIB ?= ../circle-stdlib
+include $(CIRCLESTDLIB)/Config.mk
+
+SRC_OBJS = src/main.o src/kernel.o src/display.o src/input.o src/menu.o src/settings.o \
+           src/audio_out.o src/platform_circle.o src/machine.o src/render_core.o \
+           src/imgcache.o src/fileio.o src/ieee_prg.o src/roms.o \
+           src/idle.o src/hdmi_aspect.o
+
+# upstream x16-emulator core (see docs/PORTING.md for what was changed)
+CORE_OBJS = x16core/audio.o x16core/cartridge.o x16core/i2c.o x16core/iso_8859_15.o \
+            x16core/joystick.o x16core/keyboard.o x16core/rtc.o \
+            x16core/sdcard.o x16core/serial.o x16core/smc.o x16core/stubs.o \
+            x16core/vera_pcm.o x16core/vera_psg.o x16core/vera_spi.o x16core/via.o \
+            x16core/video.o x16core/video_render.o x16core/video_render_c1.o \
+            x16core/cpu_unity.o x16core/ymglue.o x16core/ymfm/ymfm_opm.o
+
+OBJS = $(SRC_OBJS) $(CORE_OBJS)
+
+include $(CIRCLEHOME)/Rules.mk
+
+C_STANDARD = -std=gnu11
+INCLUDE := $(CIRCLE_STDLIB_INCLUDES) $(INCLUDE)
+INCLUDE += -I shim -I x16core -I x16core/cpu -I x16core/ymfm -I src -I $(CIRCLEHOME)/addon
+OPTIMIZE = -O3
+# the emulator core is plain C with its own warnings policy
+CFLAGS += -Wno-unused-function -Wno-unused-variable -Wno-parentheses
+
+LIBS := $(CIRCLEHOME)/lib/sound/libsound.a $(CIRCLE_STDLIB_LIBS)
+
+ifneq ($(wildcard roms/rom.bin),)
+DEFINE += -DHAVE_ROM
+endif
+src/roms.o: $(wildcard roms/rom.bin)
+
+# The second renderer needs a completely private copy of the VERA replica:
+# same object, every global symbol renamed with a c1_ prefix.
+x16core/video_render_c1.o: x16core/video_render.o
+	@echo "  DUP   $@"
+	@sh tools/dup_replica.sh $(PREFIX)objcopy $< $@
+
+-include $(DEPS)
