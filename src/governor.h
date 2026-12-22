@@ -26,9 +26,10 @@ typedef struct {
 } governor_t;
 
 #define GOV_STEP       100u /* MHz */
-#define GOV_TARGET     75u  /* % of load aimed at                             */
-#define GOV_HIGH       85u  /* % of load that raises the clock                */
-#define GOV_QUIET      15u  /* calls (3 s) before lowering it                 */
+#define GOV_TARGET     70u  /* % of load aimed at                             */
+#define GOV_HIGH       80u  /* % of load that raises the clock                */
+#define GOV_QUIET      100u /* calls (20 s) before lowering it: longer than the
+                             * black screens between the scenes of a demo      */
 
 void governor_init(governor_t *g, unsigned min_mhz, unsigned max_mhz);
 /* every 200 ms: load % of the busiest core, frames that ended late, warp on.

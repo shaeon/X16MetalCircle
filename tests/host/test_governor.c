@@ -21,9 +21,11 @@ int main(void)
 	check("light program stays at the minimum", run(&g, 300, 100, GOV_AUTO, 0) == 600);
 	unsigned f = run(&g, 700, 10, GOV_AUTO, 0);
 	check("heavy program: enough clock within 2 s", f >= 800 && f <= 1200);
-	f = run(&g, 700, 60, GOV_AUTO, 0);
-	check("and settles without oscillating", f == 1000 && run(&g, 700, 1, GOV_AUTO, 0) == f && run(&g, 700, 77, GOV_AUTO, 0) == f);
-	check("back to the minimum when it ends", run(&g, 200, 40, GOV_AUTO, 0) == 600);
+	f = run(&g, 700, 260, GOV_AUTO, 0);
+	check("and settles without oscillating", f == 1000 && run(&g, 700, 1, GOV_AUTO, 0) == f && run(&g, 700, 277, GOV_AUTO, 0) == f);
+	check("a 10 s pause does not lower it", run(&g, 200, 50, GOV_AUTO, 0) == f);
+	run(&g, 700, 5, GOV_AUTO, 0);
+	check("back to the minimum when it ends", run(&g, 200, 220, GOV_AUTO, 0) == 600);
 	check("warp uses the maximum", run(&g, 200, 1, GOV_AUTO, 1) == 1200);
 	check("fixed minimum", run(&g, 1100, 5, GOV_MIN, 0) == 600);
 	check("fixed maximum", run(&g, 100, 5, GOV_MAX, 0) == 1200);

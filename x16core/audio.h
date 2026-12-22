@@ -13,6 +13,12 @@ void audio_pull(int16_t *dst, unsigned frames);
 void audio_close(void);
 void audio_step(int cpu_clocks);
 #include <stdbool.h>
+/* [x16metal] the machine runs at 'milli_pct' / 100000 of its nominal speed (it follows the display) */
+void audio_set_speed(uint32_t milli_pct);
+/* once per frame: keeps the ring half full, whatever the exact sample rate of the output is */
+void audio_servo(void);
+/* chunks that ran out of samples, and samples thrown away because the ring was full */
+void audio_glitches(uint32_t *underruns, uint32_t *overruns);
 bool audio_is_quiet(void);   /* [x16metal] a quarter of a second of exact silence */
 void audio_render();
 

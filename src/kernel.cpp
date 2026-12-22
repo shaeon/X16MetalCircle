@@ -17,6 +17,8 @@
 
 extern "C" {
 #include "machine.h"
+#include "framesync.h"
+#include "audio.h"
 #include "platform.h"
 #include "idle.h"
 #include "hdmi_aspect.h"
@@ -58,7 +60,7 @@ CKernel::CKernel(void)
 	m_Throttle(CPUSpeedLow),              /* the governor raises it when needed */
 	m_pDisplay(0),
 	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
-	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0),
+	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
 	m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
@@ -178,7 +180,7 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 	}
 }
 
-/* SD:/x16/temp.csv: written once a minute, so that the card is hardly touched */
+/* SD:/x16/temp.csv: a line every 10 s, kept in memory and written in quiet moments */
 void CKernel::LogHeat(unsigned nSeconds)
 {
 	CBcmPropertyTags Tags;
@@ -187,14 +189,21 @@ void CKernel::LogHeat(unsigned nSeconds)
 	if (!Tags.GetTag(PROPTAG_GET_THROTTLED, &Throttled, sizeof Throttled, 4)) {
 		Throttled.nValue = 0;
 	}
+	uint32_t under, over;
+	audio_glitches(&under, &over);
 	size_t n = strlen(m_LogText);
-	snprintf(m_LogText + n, sizeof m_LogText - n, "%u;%u;%u;%u;%u;%u;%u;%u;%s;%s;0x%X\n",
+	snprintf(m_LogText + n, sizeof m_LogText - n, "%u;%u;%u;%u;%u;%u;%u;%u;%s;%s;0x%X;%u;%u;%u;%u\n",
 	         nSeconds, m_nTemp, m_nMHz, m_nLoad[0], m_nLoad[1], m_nLoad[2], m_nLate, m_pDisplay->Completed(),
 	         machine_is_paused() ? "menu" : machine_warping() ? "warp" : "run",
 	         m_Settings.clock_mode == GOV_AUTO ? "auto" : m_Settings.clock_mode == GOV_MIN ? "min" : "max",
-	         (unsigned) Throttled.nValue);
+	         (unsigned) Throttled.nValue, m_pDisplay->Repeated(), (unsigned) (framesync_period_ns() / 1000),
+	         (unsigned) under, (unsigned) over);
 	m_nLate = 0;
-	if (++m_nLogRows < 6) {
+	/* Writing holds up this core, which also flips the pages: after a minute, wait
+	 * for a moment when the picture hardly moves (10 minutes at most). */
+	unsigned drawn = m_pDisplay->Completed() - m_nLogDrawn;
+	m_nLogDrawn += drawn;
+	if (++m_nLogRows < 6 || (drawn > 150 && !machine_is_paused() && m_nLogRows < 60)) {
 		return;
 	}
 	m_nLogRows = 0;
@@ -248,7 +257,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	cfg.fast_load = m_Settings.fast_load;
 	cfg.keymap = m_Settings.keymap;
 	cfg.audio_rate = m_Settings.hdmi_audio ? X16_HDMI_RATE : X16_PWM_RATE;
-	cfg.audio_buffers = 8;
+	cfg.audio_buffers = 12;                              /* 63 ms, kept half full by audio_servo() */
 	machine_init(&cfg);
 	{
 		size_t got = plat_reserve_big((size_t) m_Settings.cache_mb << 20);
@@ -295,6 +304,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	}
 #endif
 
+	if (m_Settings.sync_video) {
+		d->SyncToDisplay();
+	}
 	governor_init(&m_Governor, m_Throttle.GetMinClockRate() / 1000000, m_Throttle.GetMaxClockRate() / 1000000);
 	SetClock(m_Governor.cur);
 	m_nTemp = m_Throttle.GetTemperature();
@@ -302,7 +314,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	               m_Governor.min, m_Governor.max, m_nMHz, m_nTemp);
 	snprintf(m_LogText, sizeof m_LogText,
 	         "# x16metal " X16METAL_VERSION ", Pi %u, clock %u-%u MHz, limit %u C\n"
-	         "seconds;temp C;MHz;machine %%;render0 %%;render1 %%;late frames;frames drawn;state;clock mode;throttled\n",
+	         "seconds;temp C;MHz;machine %%;render0 %%;render1 %%;late frames;frames drawn;state;clock mode;throttled;repeated frames;frame us;sound gaps;sound skips\n",
 	         (unsigned) RASPPI, m_Governor.min, m_Governor.max, m_Settings.therm_limit);
 
 	unsigned tickPoll = CTimer::Get()->GetTicks(), tickAspect = tickPoll;
@@ -326,6 +338,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 			tickAspect = now;
 			HdmiAspectApply(m_Settings.video_mode);
 		}
+		d->SyncPoll();
 		ClockAndHeat(now);
 		m_pInput->Poll();
 		if (m_pInput->MenuToggleRequested()) {

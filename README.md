@@ -4,7 +4,7 @@ A bare-metal port of the [X16Community x16-emulator](https://github.com/X16Commu
 built on [Circle](https://github.com/rsta2/circle) (via circle-stdlib), in the style of
 [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle). No Linux, no SDL: the Pi boots straight into the emulator.
 
-> **Status: test 1 (22-Dec-2026).** One card for the Pi 3 / 3B+ / Zero 2 W (`kernel8.img`) and the Pi 4 / 400
+> **Status: test 2 (22-Dec-2026).** One card for the Pi 3 / 3B+ / Zero 2 W (`kernel8.img`) and the Pi 4 / 400
 > (`kernel8-rpi4.img`). Both kernels boot in QEMU with ROM R49 (on its Pi 4 without USB); sound, the clock governor and the
 > Pi 4's USB, SD card and HDMI can only be checked on real boards.
 
@@ -40,10 +40,12 @@ built on [Circle](https://github.com/rsta2/circle) (via circle-stdlib), in the s
   per access, and the VERA journal is published in batches. The main menu shows *X16 core load* (100 % = the Pi cannot keep up with 8 MHz).
 * **Heat**
   * *Clock*: the ARM clock is as low as the running program allows (Settings → ARM clock: automatic / minimum / maximum). It starts at the
-    minimum and rises when the busiest core goes over 85 % or a frame ends late. Settings → Temperature limit (75 °C) takes 100 MHz off every 2 s while it is too hot.
+    minimum, rises when the busiest core goes over 80 %, goes to the maximum when a frame ends late, and only comes down after 20 quiet seconds. Settings → Temperature limit (75 °C) takes 100 MHz off every 2 s while it is too hot.
   * *Unchanged frames* are not drawn again; `WAI` is skipped to the next device step; FX register writes do not redraw the line; the frame buffer is RGB565.
   * Idle cores sleep in `WFE`; the YM2151 is not synthesised while it is silent.
   * *Log*: `x16/temp.csv` gets a line every 10 s (temperature, clock, load of each core, late frames); it can be turned off in Settings.
+* **Smooth motion**: the X16 makes 59.52 frames per second and the display shows 60, so one frame was repeated about every two seconds. Settings → Speed:
+  *follow the display* (default) measures the refresh and runs the X16 up to 0.8 % faster, one frame per refresh; *exact* keeps the real speed. The sound is resampled to match.
 * **Fast loading** (warp while the drive LED is on) only works for loads from BASIC: a program with its own IRQ handler or with sound keeps its speed.
 
 ## SD card layout

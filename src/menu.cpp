@@ -30,7 +30,7 @@ static const char *MAIN_ITEMS[] = {
 };
 enum { M_RESUME, M_IMG, M_PRG, M_EJECT, M_RESET, M_SETTINGS, M_REBOOT, M_COUNT };
 
-enum { S_FAST, S_RUN, S_AUDIO, S_VIDEO, S_RAM, S_KEYMAP, S_CACHE, S_CLOCK, S_THERM, S_LOG, S_REBOOT, S_BACK, S_COUNT };
+enum { S_FAST, S_RUN, S_AUDIO, S_VIDEO, S_SYNC, S_RAM, S_KEYMAP, S_CACHE, S_CLOCK, S_THERM, S_LOG, S_REBOOT, S_BACK, S_COUNT };
 
 CX16Menu::CX16Menu(CX16Display *d, CX16Input *i, TSettings *s, const char *cfg)
 :	m_pDisplay(d), m_pInput(i), m_pSet(s), m_pCfg(cfg),
@@ -226,6 +226,10 @@ void CX16Menu::Activate(void)
 		case S_KEYMAP: m_pSet->keymap = (m_pSet->keymap + 1) % 28; m_bPending = TRUE; break;
 		case S_CACHE: m_pSet->cache_mb = m_pSet->cache_mb >= 512 ? 64 : m_pSet->cache_mb * 2; m_bPending = TRUE; break;
 		case S_CLOCK: m_pSet->clock_mode = (m_pSet->clock_mode + 1) % 3; break;
+		case S_SYNC:
+			m_pSet->sync_video = !m_pSet->sync_video;
+			if (m_pSet->sync_video) m_pDisplay->SyncToDisplay(); else m_pDisplay->SyncOff();
+			break;
 		case S_LOG: m_pSet->therm_log = !m_pSet->therm_log; break;
 		case S_THERM:
 			m_pSet->therm_limit = m_pSet->therm_limit == 0 ? 65 : m_pSet->therm_limit >= 80 ? 0 : m_pSet->therm_limit + 5;
@@ -371,6 +375,7 @@ void CX16Menu::DrawSettings(void)
 	if (m_pSet->therm_limit) snprintf(v[S_THERM], 80, "Temperature limit (CPU slows down):    %u C", m_pSet->therm_limit);
 	else snprintf(v[S_THERM], 80, "Temperature limit (CPU slows down):    off");
 	snprintf(v[S_CLOCK], 80, "ARM clock:                           %s", m_pSet->clock_mode == 0 ? "automatic" : m_pSet->clock_mode == 1 ? "minimum" : "maximum");
+	snprintf(v[S_SYNC], 80, "Speed:                               %s", m_pSet->sync_video ? "follow the display (smooth)" : "exact (59.52 Hz)");
 	snprintf(v[S_LOG], 80, "Temperature log (x16/temp.csv):      %s", m_pSet->therm_log ? "ON" : "off");
 	snprintf(v[S_REBOOT], 80, m_bPending ? ">> REBOOT NOW to apply the changes <<" : "Reboot Pi now");
 	snprintf(v[S_BACK], 80, "Back");

@@ -10,6 +10,8 @@
  */
 #include "display.h"
 #include "idle.h"
+#include "framesync.h"
+#include "platform.h"
 #include <circle/synchronize.h>
 #include <circle/logger.h>
 #include <circle/util.h>
@@ -20,7 +22,8 @@ CX16Display::CX16Display(unsigned nRenderers)
 :	m_nRenderers(nRenderers),
 	m_nFbW(W), m_nFbH(H),
 	m_pFB(0), m_pBase(0), m_nPitch(0),
-	m_nComplete(0), m_nShown(0), m_bMenu(FALSE)
+	m_nComplete(0), m_nShown(0), m_bMenu(FALSE),
+	m_nSlot(0), m_nLastNew(0), m_nRepeated(0), m_nSyncChecks(0), m_nSyncBad(0), m_nNextCheck(0)
 {
 	s_pThis = this;
 	for (unsigned i = 0; i < 8; i++) {
@@ -50,7 +53,8 @@ volatile u16 *CX16Display::Row(unsigned page, int y) const
 
 u8 *CX16Display::AcquirePage(unsigned seq, unsigned *pitch)
 {
-	/* page seq%3 is free once the screen shows a frame newer than seq-3 */
+	/* four pages: the one on screen, the one just asked for (the flip takes effect at the
+	 * next refresh, until then the old one is still being read), and two to draw in */
 	unsigned spins = 0;
 	while (seq >= __atomic_load_n(&m_nShown, __ATOMIC_ACQUIRE) + 2) {
 		x16_wait(&spins);                 /* waiting for the screen to flip */
@@ -76,10 +80,113 @@ void CX16Display::Poll(void)
 		return;
 	}
 	unsigned c = __atomic_load_n(&m_nComplete, __ATOMIC_ACQUIRE);
-	if (c != m_nShown) {
-		m_pFB->SetVirtualOffset(0, ((c - 1) % PAGES) * m_nFbH);
-		__atomic_store_n(&m_nShown, c, __ATOMIC_RELEASE);
+	unsigned show = c;
+	if (framesync_on()) {
+		u64 now = plat_micros();
+		if (now < m_nSlot) {
+			return;
+		}
+		m_nSlot = framesync_next(now, FS_FLIP_US);
+		/* one frame per refresh, in order: a frame that comes late makes one refresh
+		 * repeat, and from then on there is one in reserve */
+		if (c - m_nShown == 2) {
+			show = m_nShown + 1;
+		}
+		if (c == m_nShown && now - m_nLastNew < 50000) {
+			m_nRepeated++;
+		}
+		if (c != m_nShown) {
+			m_nLastNew = now;
+		}
 	}
+	if (show != m_nShown) {
+		m_pFB->SetVirtualOffset(0, ((show - 1) % PAGES) * m_nFbH);
+		__atomic_store_n(&m_nShown, show, __ATOMIC_RELEASE);
+		x16_wake();                       /* a renderer may be waiting for the page */
+	}
+}
+
+/* ---- in step with the display ------------------------------------------------- */
+
+boolean CX16Display::WaitVSync(void)
+{
+#ifdef X16_QEMU                                   /* QEMU has no refresh: make one up, 60 Hz */
+	u64 t = ((plat_micros() + 2) * 3 / 50000 + 1) * 50000 / 3;
+	while (plat_micros() < t) {
+		plat_relax();
+	}
+	return TRUE;
+#else
+	return m_pFB->WaitForVerticalSync();
+#endif
+}
+
+void CX16Display::SyncOff(void)
+{
+	framesync_set(0, 0);
+	m_nSlot = 0;
+}
+
+void CX16Display::SyncToDisplay(void)
+{
+	enum { N = 30 };
+	unsigned d[N], ns = 0;
+	boolean ok = FALSE;
+	u64 t = 0;
+	SyncOff();
+	for (unsigned nTry = 0; nTry < 3 && !ok; nTry++) {
+		WaitVSync();
+		u64 t0 = t = plat_micros();
+		for (unsigned i = 0; i < N; i++) {
+			WaitVSync();
+			u64 t1 = plat_micros();
+			unsigned v = (unsigned) (t1 - t), j = i;      /* sorted: the median ignores hiccups */
+			for (; j > 0 && d[j - 1] > v; j--) {
+				d[j] = d[j - 1];
+			}
+			d[j] = v;
+			t = t1;
+		}
+		unsigned med = d[N / 2];
+		if (med < 1000) {
+			break;                    /* the firmware does not wait at all */
+		}
+		unsigned k = (unsigned) ((t - t0 + med / 2) / med);  /* refreshes that really went by */
+		ns = (unsigned) ((t - t0) * 1000 / k);
+		ok = framesync_set(t, ns);
+	}
+	m_nSyncChecks = m_nSyncBad = 0;
+	m_nNextCheck = t + 1000000;
+	CLogger::Get()->Write("display", LogNotice, "refresh every %u us: %s", ns / 1000,
+	                      ok ? "the X16 follows it" : "not usable, the X16 runs at its own rate");
+}
+
+/* Look at a real refresh and correct the phase: after 1, 2, 4 and 8 s, then every 10 s.
+ * WAIT_FOR_VSYNC blocks this core, so ask just before the refresh is due. */
+void CX16Display::SyncPoll(void)
+{
+	if (!framesync_on() || m_bMenu) {
+		return;
+	}
+	u64 now = plat_micros();
+	if (now < m_nNextCheck) {
+		return;
+	}
+	u64 due = framesync_next(now, 0) - now;
+	if (due > 1200 || due < 500) {
+		return;                           /* not the moment yet */
+	}
+	WaitVSync();
+	if (framesync_seen(plat_micros())) {
+		m_nSyncBad = 0;
+	} else if (++m_nSyncBad >= 5) {
+		SyncToDisplay();
+		return;
+	}
+	now = plat_micros();
+	m_nSlot = framesync_next(now, FS_FLIP_US);
+	m_nNextCheck = now + (m_nSyncBad ? 500000 : m_nSyncChecks < 3 ? 1000000ull << m_nSyncChecks : 10000000);
+	m_nSyncChecks++;
 }
 
 void CX16Display::ShowMenu(boolean show)

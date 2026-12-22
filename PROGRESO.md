@@ -15,8 +15,18 @@ Comprobado: 1500 secuencias de registros al azar iguales al dibujo original; Sec
 entera, Planet X16 y Robots (portada) en el PC; arranque, teclado, ratón y menú en QEMU (Pi 3);
 arranque en QEMU (Pi 4, sin USB).
 
+Resultado de Fernando (Pi 3): 45 grados en BASIC a 600 MHz, 62 como mucho; la demo se cortaba
+en la chica del caballo (tras las olas) y en los créditos.
+
+## Prueba 2 (22/12/2026)
+- El reloj bajaba a los 3 s y no subía a tiempo: 10-17 cuadros perdidos en cada miniatura de los
+  créditos (simulado con los tiempos de la demo). Ahora: 20 s antes de bajar, y al máximo si se pierde uno.
+- framesync: un cuadro por barrido de la pantalla (antes 59,52 frente a 60 Hz). Cuatro páginas.
+- Sonido: audio_servo() mantiene el búfer a medias; búfer de 63 ms.
+- temp.csv: se escribe en momentos tranquilos; columnas nuevas (repetidos, us por cuadro, huecos, saltos).
+
 Pendiente:
-- Resultado de Fernando en Pi 3 y Pi 4 (temp.csv, sonido, ratón, Second Reality).
+- Resultado de la prueba 2 (temp.csv de la demo entera, Pi 4).
+- Menú nuevo, carpeta de la SD como disco, red, MIDI (valorado, falta el visto bueno de Fernando).
 - Paso 3: acelerar el 65C02 y el PSG para que más programas quepan a 600 MHz.
 - ROBOTSMIDI: la tarjeta MIDI no está emulada.
-- El X16 va a 59,5 Hz y la pantalla a 60: un cuadro repetido cada par de segundos.

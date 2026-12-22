@@ -34,6 +34,7 @@
 #include "audio.h"
 #include "i2c.h"
 #include "rtc.h"
+#include "framesync.h"
 #include "smc.h"
 #include "sdcard.h"
 #include "keyboard.h"
@@ -494,7 +495,7 @@ void machine_take_work(uint32_t *us, uint32_t *frames, uint32_t *late)
 	*late = __atomic_exchange_n(&g_work_late, 0, __ATOMIC_RELAXED);
 }
 unsigned machine_load_pct(void) { return g_load_pct; }
-#define FRAME_US 16800u   /* 800*525 pixel clocks at 25 MHz */
+#define FRAME_US (framesync_period_ns() / 1000)   /* what a frame lasts: see framesync.h */
 
 static void pace_reset(void) { g_deadline = plat_micros(); }
 
@@ -576,7 +577,9 @@ static bool frame_boundary(void)
 		}
 	}
 	if (!warp_mode) {
-		g_deadline += FRAME_US;
+		g_deadline = framesync_deadline(g_deadline);
+		audio_set_speed((uint32_t)((uint64_t)FS_FREE_NS * 100000 / framesync_period_ns()));
+		audio_servo();
 		uint64_t now = plat_micros();
 		if (now + 50000 < g_deadline + 0) {
 			g_deadline = now;                    /* clock jumped back */

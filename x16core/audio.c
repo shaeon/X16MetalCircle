@@ -99,6 +99,62 @@ audio_is_quiet(void)
 	return audio_dev == 0 || quiet_run > host_sample_rate / 4;
 }
 
+/* [x16metal] Rate matching. The machine may run up to 2 % fast to follow the display,
+ * and the output's real sample rate is never exactly the nominal one: stretch the
+ * resampling so that the ring neither fills up nor runs dry (both click). */
+static uint32_t speed_pct = 100000;       /* 100000 = nominal */
+static int32_t  servo_ppm = 0;
+static int32_t  fill_avg = -1;            /* frames * 16 */
+static bool     resample_vera = true;
+static uint32_t underruns = 0, overruns = 0;
+
+static void
+set_ratios(void)
+{
+	uint64_t k = (uint64_t)speed_pct * (uint32_t)(1000000 + servo_ppm);     /* 1e11 = nominal */
+	uint64_t vera = (25000000ULL << SAMP_POS_FRAC_BITS) / 512 / host_sample_rate;
+	uint64_t ym = (3579545ULL << SAMP_POS_FRAC_BITS) / 64 / host_sample_rate;
+	uint32_t k24 = k == 100000000000ULL ? 1u << 24 : (uint32_t)((k << 4) / (100000000000ULL >> 20));   /* 1 << 24 = nominal */
+	vera_samps_per_host_samps = (uint32_t)((vera * k24) >> 24);
+	ym_samps_per_host_samps = (uint32_t)((ym * k24) >> 24);
+	fs_samps_per_host_samps = vera_samps_per_host_samps;
+	/* same rate on both sides: the VERA samples can be used as they are */
+	resample_vera = !(host_sample_rate == AUDIO_SAMPLERATE && speed_pct == 100000);
+}
+
+void
+audio_set_speed(uint32_t milli_pct)
+{
+	if (milli_pct != speed_pct && audio_dev) {
+		speed_pct = milli_pct;
+		set_ratios();
+	}
+}
+
+void
+audio_servo(void)
+{
+	if (audio_dev == 0 || !resample_vera) {
+		return;                           /* 1:1: nothing to stretch */
+	}
+	int32_t fill = (int32_t)(__atomic_load_n(&buffer_written, __ATOMIC_RELAXED) / 2) * 16;
+	fill_avg = fill_avg < 0 ? fill : fill_avg + (fill - fill_avg) / 32;
+	int32_t target = (int32_t)(buffer_size / 2) * 16 / 2;        /* seen right after a frame */
+	int32_t ppm = (int32_t)((int64_t)(fill_avg - target) * 20000 / target);
+	ppm = ppm > 10000 ? 10000 : ppm < -10000 ? -10000 : ppm;
+	if (ppm - servo_ppm > 50 || servo_ppm - ppm > 50) {
+		servo_ppm = ppm;
+		set_ratios();
+	}
+}
+
+void
+audio_glitches(uint32_t *u, uint32_t *o)
+{
+	*u = __atomic_exchange_n(&underruns, 0, __ATOMIC_RELAXED);
+	*o = __atomic_exchange_n(&overruns, 0, __ATOMIC_RELAXED);
+}
+
 static void
 audio_callback(void *userdata, Uint8 *stream, int len)
 {
@@ -126,7 +182,10 @@ audio_callback(void *userdata, Uint8 *stream, int len)
 		rdidx = (rdidx + actual_len * 2) % buffer_size;
 		buffer_written -= actual_len * 2;
 	}
-	if (len > 0) memset(&stream[spos], 0, len);
+	if (len > 0) {
+		memset(&stream[spos], 0, len);
+		__atomic_fetch_add(&underruns, 1, __ATOMIC_RELAXED);
+	}
 }
 
 void
@@ -155,9 +214,7 @@ audio_init(unsigned sample_rate, int num_audio_buffers)
 	YM_init(3579545/64, 60);
 
 	host_sample_rate = sample_rate;
-	vera_samps_per_host_samps = ((25000000ULL << SAMP_POS_FRAC_BITS) / 512 / host_sample_rate);
-	ym_samps_per_host_samps = ((3579545ULL << SAMP_POS_FRAC_BITS) / 64 / host_sample_rate);
-	fs_samps_per_host_samps = vera_samps_per_host_samps;
+	set_ratios();
 	vera_samp_pos_rd = 0;
 	vera_samp_pos_wr = 0;
 	vera_samp_pos_hd = 0;
@@ -297,7 +354,7 @@ audio_render()
 		int32_t fs_out_l = 0;
 		int32_t fs_out_r = 0;
 		// Don't resample VERA outputs if the host sample rate is as desired
-		if (host_sample_rate == AUDIO_SAMPLERATE) {
+		if (!resample_vera) {
 			pos = (vera_samp_pos_rd >> SAMP_POS_FRAC_BITS) * 2;
 			vera_out_l = ((uint32_t)psg_buf[pos] + pcm_buf[pos]) << 14;
 			vera_out_r = ((uint32_t)psg_buf[pos + 1] + pcm_buf[pos + 1]) << 14;
@@ -334,7 +391,7 @@ audio_render()
 		ym_out_l += samp[6] * filter[511 - filter_idx];
 		ym_out_r += samp[7] * filter[511 - filter_idx];
 		// Don't resample MIDI synth outputs if the host sample rate matches it
-		if (host_sample_rate == AUDIO_SAMPLERATE) {
+		if (!resample_vera) {
 			pos = (fs_samp_pos_rd >> SAMP_POS_FRAC_BITS) * 2;
 			fs_out_l = (uint32_t)fs_buf[pos] << 14;
 			fs_out_r = (uint32_t)fs_buf[pos + 1] << 14;
@@ -391,7 +448,8 @@ audio_render()
 		uint32_t buffer_skip_amount = (buffer_written / buffer_size) * SAMPLES_PER_BUFFER * 2;
 		rdidx = (rdidx + buffer_skip_amount) % buffer_size;
 		buffer_written -= buffer_skip_amount;
-	}
+		__atomic_fetch_add(&overruns, 1, __ATOMIC_RELAXED);
+		}
 	SDL_UnlockAudioDevice(audio_dev);
 
 	// catch up all buffers if they are too far behind

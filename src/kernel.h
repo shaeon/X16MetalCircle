@@ -27,7 +27,7 @@
 #include "audio_out.h"
 #include "governor.h"
 
-#define X16METAL_VERSION "test 1 (22-Dec-2026)"
+#define X16METAL_VERSION "test 2 (22-Dec-2026)"
 
 class CKernel;
 
@@ -95,7 +95,8 @@ private:
 	unsigned        m_nLate;            /* late frames since the last log line */
 	unsigned        m_nTickLoad, m_nTickTherm, m_nTickLog;
 	unsigned        m_nLogRows;
-	char            m_LogText[1024];
+	unsigned        m_nLogDrawn;
+	char            m_LogText[8192];
 	uint8_t        *m_pRom;
 	unsigned        m_nRomSize;
 };

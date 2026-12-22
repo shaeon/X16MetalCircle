@@ -9,7 +9,7 @@
 class CX16Display
 {
 public:
-	enum { W = 640, H = 480, PAGES = 3, MENU_PAGE = 3 };
+	enum { W = 640, H = 480, PAGES = 4, MENU_PAGE = 4 };
 
 	explicit CX16Display(unsigned nRenderers);
 	boolean Initialize(void);
@@ -20,7 +20,11 @@ public:
 	void ReleasePage(unsigned renderer, unsigned seq);
 
 	/* core 0 */
-	void Poll(void);                     /* flip to the newest finished frame */
+	void Poll(void);                     /* flip to the next finished frame when it is time */
+	void SyncToDisplay(void);            /* measure the refresh (half a second)       */
+	void SyncOff(void);
+	void SyncPoll(void);                 /* keeps in step: now and then, about 1 ms   */
+	unsigned Repeated(void) { unsigned n = m_nRepeated; m_nRepeated = 0; return n; }
 	void ShowMenu(boolean show);
 	boolean MenuShown(void) const { return m_bMenu; }
 	unsigned Completed(void) const { return m_nComplete; }
@@ -34,6 +38,7 @@ public:
 	void Present(void);                  /* make the menu page visible */
 
 private:
+	boolean WaitVSync(void);
 	/* volatile: the frame buffer is device memory, where the vector stores that
 	 * the compiler would use for plain loops can fault (alignment) */
 	volatile u16 *Row(unsigned page, int y) const;
@@ -49,6 +54,11 @@ private:
 	volatile unsigned m_nComplete;       /* number of finished frames         */
 	volatile unsigned m_nShown;          /* frames flipped to the screen      */
 	boolean m_bMenu;
+	u64 m_nSlot;                         /* time of the next flip             */
+	u64 m_nLastNew;                      /* when a new frame was last shown   */
+	unsigned m_nRepeated;                /* refreshes that repeated a frame while the picture was moving */
+	unsigned m_nSyncChecks, m_nSyncBad;
+	u64 m_nNextCheck;
 	static CX16Display *s_pThis;
 };
 

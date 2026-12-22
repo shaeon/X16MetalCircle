@@ -41,8 +41,10 @@ unsigned governor_update(governor_t *g, unsigned mode, unsigned load, unsigned l
 		}
 		if (late || load >= GOV_HIGH) {
 			want = round_up(g, need * 100 / GOV_TARGET);
-			if (want < g->cur + (late ? 2 : 1) * GOV_STEP) {
-				want = g->cur + (late ? 2 : 1) * GOV_STEP;
+			if (late) {
+				want = g->max;          /* a frame was missed: how much is needed is unknown */
+			} else if (want < g->cur + GOV_STEP) {
+				want = g->cur + GOV_STEP;
 			}
 			g->quiet = g->peak = 0;
 		} else if (++g->quiet >= GOV_QUIET) {

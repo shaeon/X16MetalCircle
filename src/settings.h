@@ -15,6 +15,7 @@ struct TSettings {
 	unsigned cache_mb;      /* disk image RAM cache budget                    */
 	unsigned therm_limit;   /* SoC temperature (C) above which the CPU slows down; 0 = off */
 	unsigned clock_mode;    /* ARM clock: 0 = automatic, 1 = minimum, 2 = maximum */
+	bool     sync_video;    /* one X16 frame per refresh of the display (0.8 % faster), or exact speed */
 	bool     therm_log;     /* temperature, clock and load to SD:/x16/temp.csv */
 };
 

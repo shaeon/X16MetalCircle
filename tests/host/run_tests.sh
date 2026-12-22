@@ -4,7 +4,7 @@
 set -e
 R=$(cd "$(dirname "$0")/../.." && pwd); B=${TMPDIR:-/tmp}/x16host.$$; mkdir -p "$B"; cd "$B"
 INC="-I$R/shim -I$R/x16core -I$R/x16core/cpu -I$R/src -I$R/tests/host"
-for f in $R/src/idle.c $R/src/machine.c $R/src/render_core.c $R/src/imgcache.c $R/src/fileio.c $R/src/ieee_prg.c \
+for f in $R/src/idle.c $R/src/framesync.c $R/src/machine.c $R/src/render_core.c $R/src/imgcache.c $R/src/fileio.c $R/src/ieee_prg.c \
          $(ls $R/x16core/*.c | grep -v '/memory.c$') $R/tests/host/platform_host.c $R/tests/host/test_host.c; do
   gcc -std=gnu11 -O2 -w $INC -c $f -o $(basename $f .c).o
 done
@@ -49,3 +49,7 @@ g++ -O1 -w -I$R/tests/host/stubs -I$R/src $R/tests/host/test_avi.cpp $R/src/hdmi
 # clock governor
 gcc -std=gnu11 -O1 -Wall -I$R/src $R/tests/host/test_governor.c $R/src/governor.c -o gov_test
 ./gov_test && echo "PASS: clock governor"
+
+# one frame per refresh of the display
+gcc -std=gnu11 -O1 -Wall -I$R/src $R/tests/host/test_framesync.c $R/src/framesync.c -o sync_test
+./sync_test && echo "PASS: display synchronisation"
