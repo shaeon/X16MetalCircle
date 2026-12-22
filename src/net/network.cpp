@@ -6,6 +6,7 @@
  */
 #include "network.h"
 #include "web.h"
+#include "modem.h"
 #include "../lang.h"
 #include <wlan/bcm4343.h>
 #include <wlan/hostap/wpa_supplicant/wpasupplicant.h>

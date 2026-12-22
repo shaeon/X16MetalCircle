@@ -41,6 +41,7 @@
 #include "joystick.h"
 #include "midi.h"
 #include "cartridge.h"
+#include "serialcard.h"
 #include "ieee.h"
 #include "ymglue.h"
 #include "iso_8859_15.h"
@@ -110,6 +111,7 @@ static vj_ring_t       *g_ring;
 static vj_producer_t    g_prod;
 static bool             g_have_renderers;
 
+bool g_extras;                  /* the YM2151's IRQ is on, or a program has set up an expansion card */
 extern uint8_t *CART;
 extern char *Cartridge_nvram_path;
 static volatile int  g_quit, g_pause_req, g_paused, g_reset_req;
@@ -382,6 +384,7 @@ bool machine_save_cart(void)
 
 static void apply_options(void)           /* machine core, at a frame boundary */
 {
+	g_extras |= ym2151_irq_support;
 	if (g_refresh) {
 		g_refresh = 0;
 		if (g_have_renderers) {
@@ -481,6 +484,8 @@ void machine_reset(void)
 	regs.is65c816 = g_cpu816;
 	reset6502(regs.is65c816);
 	midi_serial_init();
+	serialcard_reset();
+	g_extras = ym2151_irq_support;
 }
 
 void machine_nmi(void) { nmi6502(); }
@@ -528,11 +533,27 @@ static bool g_irq_line;
 static bool g_io_touched;
 static bool g_in_sync;
 
+static bool extras_irq(void)
+{
+	return (ym2151_irq_support && YM_irq()) || (has_midi_card && midi_serial_irq()) ||
+	       (has_serial_card && serialcard_irq());
+}
+static __attribute__((noinline)) void step_extras(uint32_t clocks)
+{
+	if (ym2151_irq_support) {
+		audio_render();                   /* its timers advance as its samples are made */
+	}
+	if (has_midi_card) {
+		midi_serial_step((int)clocks);
+	}
+	if (has_serial_card) {
+		serialcard_step(clocks);
+	}
+}
+
 static inline bool compute_irq(void)
 {
-	return video_get_irq_out() || via1_irq() || (has_via2 && via2_irq()) ||
-	       (ym2151_irq_support && YM_irq()) ||
-	       (has_midi_card && midi_serial_irq());
+	return video_get_irq_out() || via1_irq() || (has_via2 && via2_irq()) || (__builtin_expect(g_extras, 0) && extras_irq());
 }
 
 static void step_devices(uint32_t clocks)
@@ -557,10 +578,9 @@ static void step_devices(uint32_t clocks)
 	}
 	rtc_step(clocks);
 	audio_step(clocks);
-	if (ym2151_irq_support) {
-		audio_render();                   /* its timers advance as its samples are made */
+	if (__builtin_expect(g_extras, 0)) {      /* rarely there: one test for all of them */
+		step_extras(clocks);
 	}
-	midi_serial_step(clocks);
 }
 
 void machine_sync_devices(void)

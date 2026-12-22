@@ -48,6 +48,7 @@ private:
 	void Change(int id, int dir);     /* left / right / enter on a value */
 	void Activate(int id);            /* enter on an action             */
 	void Save(void);
+	void Cards(void);                 /* the expansion cards, as set */
 
 	void GoPage(int page);
 	void NavPage(TNavKey k);

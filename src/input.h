@@ -27,6 +27,7 @@ public:
 	/* text entry: typed characters (Latin-1), 8 = backspace, 13 = enter, 27 = escape, 0 = nothing */
 	void SetTextMode(boolean on) { m_nTextTail = m_nTextHead; m_bText = on; }
 	int  GetChar(void);
+	void SetLayout(int keymap);            /* of what is typed: the nearest to this KERNAL layout */
 	/* pads, for the menu: raw and translated state, whatever the menu does with them */
 	bool     PadPresent(unsigned i) const { return i < PADS && m_pPad[i] != 0; }
 	unsigned PadId(unsigned i) const { return m_nPadId[i]; }        /* USB vendor << 16 | product */

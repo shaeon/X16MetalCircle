@@ -41,7 +41,7 @@ static const TKey KEYS[] = {
 	PORT(1), PORT(2), PORT(3), PORT(4),
 	NUM(net_mode, 0, 3, 1), STR(hostname, "x16metal"), NUM(time_net, 0, 1, 1), NUM(tz, -720, 840, 60),
 	NUM(dst, 0, 3, 1), STR(ntp, "pool.ntp.org"), NUM(web, 0, 2, 1), STR(web_password, ""),
-	NUM(midi_addr, 0, 0x9ff0, 0x9f60), NUM(midi_out, 0, 2, 0), NUM(midi_volume, 0, 100, 80), STR(sf2, "SD:/x16/gm.sf2"),
+	NUM(midi_addr, 0, 0x9ff0, 0x9f60), NUM(midi_out, 0, 2, 0), NUM(midi_volume, 0, 100, 70), STR(sf2, "SD:/x16/gm.sf2"),
 	NUM(ser_addr, 0, 0x9ff0, 0x9fe0),
 	NUM(therm_limit, 0, 84, 75), NUM(clock_mode, 0, 2, 0), NUM(therm_log, 0, 1, 1),
 };
@@ -221,35 +221,4 @@ bool SettingsApplyBootConfig(const TSettings *s)
 	fwrite(out, 1, o, f);
 	fclose(f);
 	return true;
-}
-
-bool SettingsApplyKeymap(const TSettings *s)
-{
-	static const struct { const char *x16, *circle; } MAP[] = {
-		{ "en-gb", "UK" }, { "de", "DE" }, { "it", "IT" }, { "es", "ES" }, { "fr", "FR" }, { "en-us-dvo", "DV" },
-		{ "de-ch", "DE" }, { "fr-be", "FR" }
-	};
-	const char *want = "US", *path = "SD:/cmdline.txt";
-	for (unsigned i = 0; i < sizeof MAP / sizeof MAP[0]; i++) {
-		if (!strcmp(g_keymaps[s->keymap], MAP[i].x16)) want = MAP[i].circle;
-	}
-	char in[512] = "", out[560] = "";
-	plat_file *f = plat_fopen(path, false);
-	if (f) {
-		in[plat_fread_at(f, 0, in, sizeof in - 1)] = 0;
-		plat_fclose(f);
-	}
-	bool same = false;
-	for (char *w = strtok(in, " \r\n\t"); w; w = strtok(0, " \r\n\t")) {
-		if (!strncmp(w, "keymap=", 7)) {
-			same = !strcmp(w + 7, want);
-			continue;
-		}
-		strcat(strcat(out, w), " ");
-	}
-	if (same) {
-		return false;
-	}
-	strcat(strcat(strcat(out, "keymap="), want), "\n");
-	return plat_fsave(path, out, strlen(out));
 }

@@ -62,10 +62,6 @@ bool SettingsSave(const TSettings *s, const char *path);
 /* make SD:/config.txt say hdmi_group=1 / hdmi_mode=1 (640x480@60, VIC 1) and, for HDMI audio,
  * hdmi_drive=2 / hdmi_force_edid_audio=1; true if the file had to change (reboot needed) */
 bool SettingsApplyBootConfig(const TSettings *s);
-/* keymap= in SD:/cmdline.txt, for what is typed in the menu (passwords): the nearest of the
- * seven layouts that Circle has. True if the file changed (it counts after a reboot). */
-bool SettingsApplyKeymap(const TSettings *s);
-
 extern const char *const g_keymaps[28];
 
 #endif

@@ -12,9 +12,9 @@
 // Cabecera de un fichero nuevo (cuando no había ninguno)
 static const char DefaultHeader[] =
 	"#\n"
-	"# Configuración de la WiFi de ZXMetalCircle\n"
+	"# Configuración de la WiFi de x16metal\n"
 	"#\n"
-	"# Se puede cambiar desde la Pi: Configuración, página 7 (Red y hora), \"Red WiFi\".\n"
+	"# Se puede cambiar en el menú (F12), página Red, \"Elegir red WiFi\".\n"
 	"# A mano: una red por bloque network={...}; se conecta a la de más prioridad\n"
 	"# (priority=) que esté al alcance. Solo redes de 2,4 GHz con WPA o WPA2.\n"
 	"#\n";

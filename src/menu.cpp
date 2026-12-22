@@ -13,6 +13,8 @@
 #include "hdmi_aspect.h"
 #include "hosttime.h"
 #include "net/network.h"
+#include "midiio.h"
+#include "net/modem.h"
 #include <circle/timer.h>
 #include <fatfs/ff.h>
 #include <string.h>
@@ -26,6 +28,8 @@ extern "C" {
 #include "joystick.h"
 #include "platform.h"
 #include "cardguard.h"
+#include "midicard.h"
+#include "serialcard.h"
 }
 
 int g_lang = 0;
@@ -42,6 +46,7 @@ enum {                                    /* rows */
 	R_ASPECT, R_SCAN, R_SYNC, R_AUDIO, R_VOLUME,
 	R_PORT1, R_PORT2, R_PORT3, R_PORT4, R_PADTEST, R_MAP1, R_MAP2, R_MAP3, R_MAP4,
 	R_NETMODE, R_WIFI, R_TIMENET, R_DATE, R_TZ, R_DST, R_WEB, R_WEBPASS, R_HOSTNAME,
+	R_MIDI, R_MIDIOUT, R_SF2, R_MIDIVOL, R_SERIAL,
 	R_LANG, R_CLOCK, R_THERM, R_LOG
 };
 
@@ -237,10 +242,30 @@ void CX16Menu::BuildPage(void)
 		break;
 	}
 
+	case PgCards:
+		if (s->midi_addr) snprintf(buf, sizeof buf, L("en $%04X", "at $%04X"), s->midi_addr);
+		else snprintf(buf, sizeof buf, "%s", L("no", "off"));
+		Value(R_MIDI, L("Tarjeta MIDI", "MIDI card"), L("Dirección en el X16; $9F60 es la habitual. El X16 se reinicia.", "Address in the X16; $9F60 is the usual one. The X16 resets."), "%s", buf);
+		if (s->midi_addr) {
+			Value(R_MIDIOUT, L("Salida MIDI externa", "External MIDI output"), L("USB: un aparato MIDI. GPIO14: patilla 8, a 31250 baudios (al reiniciar).", "USB: a MIDI device. GPIO14: pin 8, at 31250 baud (after restarting)."), "%s",
+			      s->midi_out == MIDI_TO_SYNTH ? L("el sintetizador", "the synthesizer") : s->midi_out == MIDI_TO_USB ? "USB" : "GPIO14");
+			Action(R_SF2, L("Sonidos del sintetizador...", "Sounds of the synthesizer..."), L("Un banco de sonidos General MIDI (.sf2) de la tarjeta SD.", "A General MIDI sound font (.sf2) of the SD card."), "%s (%s)", base_name(s->sf2), CMIDIIO::Get()->State());
+			Value(R_MIDIVOL, L("Volumen del sintetizador", "Volume of the synthesizer"), L("Frente al resto del sonido.", "Against the rest of the sound."), "%d %%", s->midi_volume);
+			if (CMIDIIO::Get()->HasUSB()) Info_("MIDI USB", "%s", L("conectado", "connected"));
+		}
+		if (s->ser_addr) snprintf(buf, sizeof buf, L("en $%04X", "at $%04X"), s->ser_addr);
+		else snprintf(buf, sizeof buf, "%s", L("no", "off"));
+		Value(R_SERIAL, L("Tarjeta serie y de red", "Serial and network card"), L("La de TexElec: módem (órdenes AT) y puerto serie. $9FE0 es la habitual.", "TexElec's: modem (AT commands) and serial port. $9FE0 is the usual one."), "%s", buf);
+		if (s->ser_addr) {
+			Info_(L("Módem", "Modem"), "%s", CModem::Get()->Online() ? CModem::Get()->Peer() : CNetworkManager::Get()->IsRunning() ? L("sin llamada", "no call") : L("la red de la Pi no está conectada", "the Pi's network is not connected"));
+		}
+		break;
+
 	case PgSystem: {
 		Value(R_LANG, L("Idioma", "Language"), L("Del menú.", "Of the menu."), "%s", L("español", "English"));
 		uint8_t d[7];
-		machine_get_rtc(d);
+		if (HostTimeValid()) HostTimeGet(d);
+		else machine_get_rtc(d);
 		Action(R_DATE, L("Fecha y hora del X16...", "Date and time of the X16..."), L("La Pi no tiene pila: sin red hay que ponerla cada vez.", "The Pi has no battery: without network it must be set each time."),
 		       "%02u/%02u/20%02u %02u:%02u", d[2], d[1], d[0], d[4], d[5]);
 		Value(R_CLOCK, L("Reloj de la Raspberry", "Clock of the Raspberry"), L("Automático: solo lo que pide el programa; así se calienta menos.", "Automatic: only what the program needs, so it stays cooler."), "%s",
@@ -261,6 +286,7 @@ void CX16Menu::GoPage(int page)
 	m_PageSel[m_Page] = m_nSel;
 	m_Page = (page + PgCount) % PgCount;
 	m_Screen = ScrPage;
+	m_Status[0] = 0;
 	BuildPage();
 	while (m_nRows == 0) {                       /* (a page without rows: not in this version) */
 		m_Page = (m_Page + 1) % PgCount;
@@ -285,6 +311,25 @@ static int cycle(int v, int dir, int lo, int hi)  /* one more or less, going rou
 	return v > hi ? lo : v < lo ? hi : v;
 }
 
+/* the expansion slots: $9F60-$9FAF and $9FC0-$9FFF ($9FB0 is the emulator's); 0 = no card */
+static int next_address(int a, int dir, int taken)
+{
+	static const int A[10] = { 0, 0x9f60, 0x9f70, 0x9f80, 0x9f90, 0x9fa0, 0x9fc0, 0x9fd0, 0x9fe0, 0x9ff0 };
+	int i = 0;
+	for (int k = 0; k < 10; k++) if (A[k] == a) i = k;
+	do {
+		i = cycle(i, dir, 0, 9);
+	} while (A[i] && A[i] == taken);
+	return A[i];
+}
+
+void CX16Menu::Cards(void)
+{
+	midicard_configure((unsigned) m_pSet->midi_addr, m_pSet->midi_out, (unsigned) m_pSet->midi_volume);
+	serialcard_configure((unsigned) m_pSet->ser_addr);
+	m_bNeedReset = true;
+}
+
 void CX16Menu::Change(int id, int dir)
 {
 	TSettings *s = m_pSet;
@@ -302,6 +347,7 @@ void CX16Menu::Change(int id, int dir)
 	case R_KEYMAP:
 		s->keymap = cycle(s->keymap, step, 0, 27);
 		machine_set_keymap((unsigned) s->keymap);
+		m_pInput->SetLayout(s->keymap);
 		m_bNeedReset = true;
 		break;
 	case R_MIDLINE: s->midline ^= 1; machine_set_options(s->cpu816, s->midline, s->ym_irq); break;
@@ -341,6 +387,24 @@ void CX16Menu::Change(int id, int dir)
 	case R_TIMENET: s->time_net ^= 1; m_bNeedReboot = true; break;
 	case R_TZ: s->tz = cycle(s->tz / 30, step, -24, 28) * 30; HostTimeZone(s->tz, s->dst); break;
 	case R_DST: s->dst = cycle(s->dst, step, 0, 3); HostTimeZone(s->tz, s->dst); break;
+	case R_MIDI:
+		s->midi_addr = next_address(s->midi_addr, step, s->ser_addr);
+		if (s->midi_addr && !midicard_has_sounds()) CMIDIIO::Get()->LoadSounds(s->sf2);
+		Cards();
+		break;
+	case R_SERIAL: s->ser_addr = next_address(s->ser_addr, step, s->midi_addr); Cards(); break;
+	case R_MIDIOUT:
+		if (s->midi_out == MIDI_TO_GPIO14) m_bNeedReboot = true;
+		s->midi_out = cycle(s->midi_out, step, 0, 2);
+		if (s->midi_out == MIDI_TO_GPIO14) m_bNeedReboot = true;
+		Cards();
+		break;
+	case R_MIDIVOL:
+		if (!dir) break;
+		s->midi_volume += dir * 5;
+		s->midi_volume = s->midi_volume < 0 ? 0 : s->midi_volume > 100 ? 100 : s->midi_volume;
+		midicard_volume((unsigned) s->midi_volume);
+		break;
 	case R_LANG: g_lang = s->lang ^= 1; break;
 	case R_CLOCK: s->clock_mode = cycle(s->clock_mode, step, 0, 2); break;
 	case R_THERM:
@@ -373,6 +437,7 @@ void CX16Menu::Activate(int id)
 		m_bNeedReset = true;
 		Status("%s", L("Cartucho quitado", "Cartridge removed"));
 		break;
+	case R_SF2: StartBrowse(BrowseSF2); break;
 	case R_WIFI: OpenWiFi(); break;
 	case R_WEBPASS: AskText(L("Contraseña de la web", "Password of the web page"), "", 32, T_WEBPASS); break;
 	case R_HOSTNAME: AskText(L("Nombre en la red", "Name in the network"), m_pSet->hostname, 32, T_HOSTNAME); break;
@@ -388,7 +453,8 @@ void CX16Menu::Activate(int id)
 		break;
 	case R_DATE: {
 		uint8_t d[7];
-		machine_get_rtc(d);
+		if (HostTimeValid()) HostTimeGet(d);
+		else machine_get_rtc(d);
 		m_Date[0] = d[2]; m_Date[1] = d[1]; m_Date[2] = d[0] < 25 ? 26 : d[0]; m_Date[3] = d[4]; m_Date[4] = d[5];
 		m_nSel = 0;
 		m_Screen = ScrDate;
@@ -599,7 +665,11 @@ void CX16Menu::ActivateBrowse(void)
 			Status("%s", L("No es un cartucho del X16", "Not an X16 cartridge"));
 		}
 		break;
-	case BrowseSF2: break;
+	case BrowseSF2:
+		strcpy(m_pSet->sf2, path);
+		CMIDIIO::Get()->LoadSounds(path);
+		Back();
+		break;
 	}
 }
 
@@ -982,7 +1052,7 @@ void CX16Menu::DrawPage(void)
 	static const char *const TABS_EN[PgCount] = { "Home", "Disks", "Machine", "Picture", "Pads", "Network", "Cards", "System" };
 	BuildPage();
 	if (m_nSel >= m_nRows || m_Rows[m_nSel].kind == KInfo) m_nSel = 0;
-	DrawFrame("x16metal");
+	DrawFrame(m_Page == PgHome ? Info.version : "x16metal");
 	int x = 8;
 	for (int i = 0; i < PgCount; i++) {
 		const char *t = L(TABS_ES[i], TABS_EN[i]);
@@ -1060,6 +1130,8 @@ void CX16Menu::DrawText(void)
 	snprintf(line, sizeof line, "%s_", n > 74 ? m_Text + n - 74 : m_Text);
 	m_pDisplay->Text(18, 121, line, 0xFFFFFFFF, C_TITLE);
 	Footer(L("Enter: aceptar   Esc: dejarlo como estaba", "Enter: accept   Esc: leave it as it was"), "");
+	snprintf(line, sizeof line, L("Teclado: %s (se cambia en la página Máquina)", "Keyboard: %s (changed on the Machine page)"), g_keymaps[m_pSet->keymap]);
+	m_pDisplay->Text(16, 160, line, C_DIM, C_BG);
 }
 
 void CX16Menu::DrawPadTest(void)
@@ -1124,6 +1196,6 @@ void CX16Menu::DrawDate(void)
 		m_pDisplay->FillRect(X[i] - 4, 140, m_pDisplay->TextWidth(v, 2) + 8, 36, bg);
 		m_pDisplay->Text(X[i], 142, v, 0xFFFFFFFF, bg, 2);
 	}
-	Footer(L("Izquierda, derecha: campo   Arriba, abajo: cambiar   Enter: ponerla   Esc: dejarlo",
+	Footer(L("Izq., dcha.: campo   Arriba, abajo: cambiar   Enter: ponerla   Esc: dejarlo",
 	         "Left, right: field   Up, down: change   Enter: set it   Esc: leave it"), "");
 }

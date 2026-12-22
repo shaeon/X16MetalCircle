@@ -388,6 +388,8 @@ audio_render()
 			vera_out_r += samp[5] * filter[255 - filter_idx];
 			vera_out_l += samp[6] * filter[511 - filter_idx];
 			vera_out_r += samp[7] * filter[511 - filter_idx];
+			vera_out_l >>= 1;             // [x16metal] the filter's unity is 1 << 15: same level as without it
+			vera_out_r >>= 1;
 		}
 		filter_idx = (ym_samp_pos_rd >> (SAMP_POS_FRAC_BITS - 8)) & 0xff;
 		pos = (ym_samp_pos_rd >> SAMP_POS_FRAC_BITS) * 2;
@@ -425,6 +427,8 @@ audio_render()
 			fs_out_r += samp[5] * filter[255 - filter_idx];
 			fs_out_l += samp[6] * filter[511 - filter_idx];
 			fs_out_r += samp[7] * filter[511 - filter_idx];
+			fs_out_l >>= 1;
+			fs_out_r >>= 1;
 		}
 		// VERA+YM mixing is according to the Developer Board
 		// Loudest single PSG channel is 1/8 times the max output

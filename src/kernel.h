@@ -12,6 +12,7 @@
 #include <circle/timer.h>
 #include <circle/logger.h>
 #include <circle/usb/usbhcidevice.h>
+#include <circle/usb/usbserial.h>
 #include <circle/input/console.h>
 #include <SDCard/emmc.h>
 #include <fatfs/ff.h>
@@ -27,9 +28,10 @@
 #include "audio_out.h"
 #include "governor.h"
 #include "net/network.h"
+#include "midiio.h"
 #include <circle/sched/scheduler.h>
 
-#define X16METAL_VERSION "test 3 (22-Dec-2026)"
+#define X16METAL_VERSION "test 3 (23-Dec-2026)"
 
 class CKernel;
 
@@ -40,6 +42,30 @@ class CX16Cores : public CMultiCoreSupport
 public:
 	CX16Cores(CMemorySystem *pMemory) : CMultiCoreSupport(pMemory) {}
 	void Run(unsigned nCore);
+};
+
+/* What is logged and printed goes to the serial port (GPIO14), unless MIDI has it. Until the
+ * settings are read it waits here. */
+class CLogOutput : public CDevice
+{
+public:
+	CLogOutput(void) : m_pTarget(0), m_nHeld(0) {}
+	int Write(const void *pBuffer, size_t nCount) override
+	{
+		if (m_pTarget) return m_pTarget->Write(pBuffer, nCount);
+		for (size_t i = 0; i < nCount && m_nHeld < sizeof m_Held; i++) m_Held[m_nHeld++] = ((const char *) pBuffer)[i];
+		return (int) nCount;
+	}
+	void SetTarget(CDevice *p)
+	{
+		m_pTarget = p;
+		if (m_nHeld) p->Write(m_Held, m_nHeld);
+		m_nHeld = 0;
+	}
+private:
+	CDevice *m_pTarget;
+	unsigned m_nHeld;
+	char m_Held[4096];
 };
 
 /* minimal stand-in for circle-stdlib's CStdlibApp (avoids its WLAN/network headers) */
@@ -74,10 +100,12 @@ private:
 	void SetClock(unsigned nMHz);
 	void ClockAndHeat(unsigned nTicks);     /* clock governor, temperature, log */
 	void LogHeat(unsigned nSeconds);
+	void PollSerial(void);
 	void Housekeeping(void);                /* once a second: clock chip, battery-backed RAM */
 
 	CTimer          m_Timer;
-	CSerialDevice   m_Serial;
+	CLogOutput      m_LogOut;
+	CSerialDevice  *m_pSerial;
 	CLogger         m_Logger;
 	CUSBHCIDevice   m_USB;
 	CScheduler      m_Scheduler;        /* the network's tasks share core 0 with the main loop */
@@ -85,6 +113,7 @@ private:
 	CEMMCDevice     m_EMMC;
 	FATFS           m_FileSystem;
 	CConsole        m_Console;
+	CMIDIIO         m_MIDI;
 	CCPUThrottle    m_Throttle;
 	CX16Display    *m_pDisplay;
 	CX16Input      *m_pInput;
@@ -106,6 +135,7 @@ private:
 	unsigned        m_nNVRAMAge;        /* seconds since it changed, 0 = saved */
 	unsigned        m_nSeconds;
 	bool            m_bTimeKnown;
+	unsigned        m_nSerialBaud;
 	uint8_t        *m_pRom;
 	unsigned        m_nRomSize;
 };

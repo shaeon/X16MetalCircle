@@ -37,7 +37,7 @@ tarjeta MIDI y tarjeta de red del X16. Un commit por bloque. Para retomar: `git 
 - [x] A. Bibliotecas: Circle con WLAN + wpa_supplicant (tools/circle/patch_circle.sh, lo de ZXMetalCircle), FatFs en UTF-8
 - [x] B. (probado en QEMU: páginas, 2 MB, 65C816, líneas, cartucho con NVRAM) Menú nuevo por páginas (español/inglés), reloj y NVRAM, cartuchos, 65C816, 4 mandos, IRQ del YM2151, barrido, volumen, prueba de mandos
 - [x] C. (QEMU: DIR, SAVE, borrar un protegido da error; prueba en el PC atacando una tarjeta) La tarjeta de la Pi como disco del X16 (src/rawcard.*), protegiendo el arranque
-- [ ] D. Red de la Pi: src/network.*, web, hora por NTP
-- [ ] E. MIDI: UART doble (x16core/uart.*), sintetizador (TinySoundFont), salida USB y GPIO14
-- [ ] F. Tarjeta de red del X16: UART en $9FE0 + módem tipo Zimodem (src/modem.*)
+- [x] D. (QEMU: web entera con tests/net/web_test.py, NTP; la WiFi solo se puede probar en una Pi) Red de la Pi: src/network.*, web, hora por NTP
+- [x] E. (ROBOTSMIDI suena en el PC con los dos UART; USB y GPIO14 sin probar) MIDI: UART doble (x16core/uart.*), sintetizador (TinySoundFont), salida USB y GPIO14
+- [x] F. (QEMU: llamar, +++, recibir una llamada, con tools/term/TERM.PRG) Tarjeta de red del X16: UART en $9FE0 + módem tipo Zimodem (src/modem.*)
 - [ ] G. Pruebas, tarjeta SD y fuentes de la prueba 3

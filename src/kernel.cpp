@@ -13,6 +13,7 @@
 #include "kernel.h"
 #include <circle/startup.h>
 #include "hosttime.h"
+#include "net/modem.h"
 #include "lang.h"
 #include <string.h>
 #include <stdio.h>
@@ -24,6 +25,8 @@ extern "C" {
 #include "platform.h"
 #include "idle.h"
 #include "hdmi_aspect.h"
+#include "midicard.h"
+#include "serialcard.h"
 size_t plat_reserve_big(size_t bytes);
 }
 void PlatSetFileSystem(FATFS *fs);        /* platform_circle.cpp */
@@ -57,16 +60,17 @@ void CX16Cores::Run(unsigned nCore)
 CKernel::CKernel(void)
 :	CStdlibApp("x16metal"),
 	m_Timer(&mInterrupt),
+	m_pSerial(0),
 	m_Logger(LogNotice, &m_Timer),
 	m_USB(&mInterrupt, &m_Timer, TRUE),
 	m_Net(&m_Settings),
 	m_EMMC(&mInterrupt, &m_Timer, &mActLED),
-	m_Console(&mNullDevice, &m_Serial),
+	m_Console(&mNullDevice, &m_LogOut),
 	m_Throttle(CPUSpeedLow),              /* the governor raises it when needed */
 	m_pDisplay(0),
 	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
 	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
-	m_nNVRAMAge(0), m_nSeconds(0), m_bTimeKnown(false), m_pRom(0), m_nRomSize(0)
+	m_nNVRAMAge(0), m_nSeconds(0), m_bTimeKnown(false), m_nSerialBaud(0), m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
 	SettingsDefaults(&m_Settings);
@@ -108,20 +112,30 @@ bool CKernel::LoadRom(void)
 bool CKernel::Initialize(void)
 {
 	if (!CStdlibApp::Initialize())       return false;      /* interrupts */
-	if (!m_Serial.Initialize(115200))    return false;
-	if (!m_Logger.Initialize(&m_Serial)) return false;
+	if (!m_Logger.Initialize(&m_LogOut)) return false;
 	if (!m_Timer.Initialize())           return false;
-	if (!m_EMMC.Initialize())            return false;
-	if (f_mount(&m_FileSystem, "SD:", 1) != FR_OK) {
+	bool sd = m_EMMC.Initialize() && f_mount(&m_FileSystem, "SD:", 1) == FR_OK;
+	if (sd) {
+		PlatSetFileSystem(&m_FileSystem);
+		f_mkdir(CFG_DIR);
+		SettingsLoad(&m_Settings, CFG_FILE);
+	}
+	/* the serial port on GPIO14: the log, or MIDI */
+	if (m_Settings.midi_addr && m_Settings.midi_out == MIDI_TO_GPIO14) {
+		m_pSerial = new CSerialDevice(&mInterrupt);
+		if (!m_pSerial->Initialize(31250)) return false;
+		m_LogOut.SetTarget(&mNullDevice);
+	} else {
+		m_pSerial = new CSerialDevice;
+		if (!m_pSerial->Initialize(115200)) return false;
+		m_LogOut.SetTarget(m_pSerial);
+	}
+	if (!sd) {
 		m_Logger.Write("x16metal", LogError, "cannot mount the SD card");
 		return false;
 	}
-	PlatSetFileSystem(&m_FileSystem);
 	if (!m_Console.Initialize())         return false;
 	CGlueStdioInit(m_Console);
-
-	f_mkdir(CFG_DIR);
-	SettingsLoad(&m_Settings, CFG_FILE);
 	return true;
 }
 
@@ -234,6 +248,32 @@ void CKernel::LogHeat(unsigned nSeconds)
 	m_LogText[0] = 0;
 }
 
+/* the RS-232 port of the X16's serial card: a USB serial adapter, if there is one */
+void CKernel::PollSerial(void)
+{
+	CUSBSerialDevice *p = (CUSBSerialDevice *) CDeviceNameService::Get()->GetDevice("utty1", FALSE);
+	if (!p) {
+		m_nSerialBaud = 0;
+		while (serialcard_get(1) >= 0) { }
+		return;
+	}
+	unsigned baud = serialcard_baud(1);
+	if (!baud) {
+		return;
+	}
+	if (baud != m_nSerialBaud) {
+		m_nSerialBaud = baud;
+		p->SetBaudRate(baud);
+	}
+	u8 b[64];
+	unsigned n = 0;
+	int c;
+	while (n < sizeof b && (c = serialcard_get(1)) >= 0) b[n++] = (u8) c;
+	if (n) p->Write(b, n);
+	int k = serialcard_room(1) > sizeof b ? p->Read(b, sizeof b) : 0;
+	for (int i = 0; i < k; i++) serialcard_put(1, b[i]);
+}
+
 /* once a second */
 void CKernel::Housekeeping(void)
 {
@@ -310,6 +350,8 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		}
 		plat_fclose(f);
 	}
+	midicard_configure((unsigned) m_Settings.midi_addr, m_Settings.midi_out, (unsigned) m_Settings.midi_volume);
+	serialcard_configure((unsigned) m_Settings.ser_addr);
 	machine_init(&cfg);
 	machine_set_scanlines((unsigned) m_Settings.scanlines);
 	audio_set_volume((unsigned) m_Settings.volume);
@@ -363,7 +405,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	}
 #endif
 
+	m_MIDI.Start(&m_Settings, m_Settings.midi_out == MIDI_TO_GPIO14 ? m_pSerial : 0);
 	m_Net.Start();
+	new CModem(&m_Settings);
 	if (m_Settings.sync_video) {
 		d->SyncToDisplay();
 	}
@@ -382,9 +426,8 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	for (;;) {
 		bool did = machine_service_io();
 		d->Poll();                                           /* show finished frames at once */
-		if (m_Net.GetState() != NetStateOff) {
-			m_Scheduler.Yield();                         /* the network's turn */
-		}
+		m_MIDI.Poll();
+		m_Scheduler.Yield();                                 /* the other tasks: network, sounds */
 		unsigned now = CTimer::Get()->GetTicks();            /* 100 ticks per second */
 		if (now == tickPoll) {                               /* the rest, 100 times per second is plenty */
 			if (!did) {
@@ -405,6 +448,8 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		d->SyncPoll();
 		ClockAndHeat(now);
 		m_pInput->Poll();
+		m_MIDI.PollDevices();
+		PollSerial();
 		if (m_pInput->MenuToggleRequested()) {
 			if (m_pMenu->IsOpen()) {
 				m_pMenu->Close();
@@ -430,7 +475,6 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 			}
 			machine_flush_disk();
 			SettingsApplyBootConfig(&m_Settings);
-			SettingsApplyKeymap(&m_Settings);
 			return ShutdownReboot;
 		}
 	}

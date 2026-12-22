@@ -7,6 +7,8 @@
 #include "input.h"
 #include <circle/devicenameservice.h>
 #include <circle/synchronize.h>
+#include <circle/koptions.h>
+#include <string.h>
 extern "C" {
 #include "machine.h"
 #include "joystick.h"
@@ -28,6 +30,22 @@ CX16Input::CX16Input(CUSBHCIDevice *pUSB, TSettings *pSettings)
 		m_PadChord[i] = false;
 	}
 	for (int i = 0; i < 6; i++) m_PrevKeys[i] = 0;
+	SetLayout(pSettings->keymap);
+}
+
+/* Circle has seven layouts, chosen when a CKeyMap is made from the option in cmdline.txt */
+void CX16Input::SetLayout(int keymap)
+{
+	static const struct { const char *x16, *circle; } MAP[] = {
+		{ "en-gb", "UK" }, { "de", "DE" }, { "it", "IT" }, { "es", "ES" }, { "fr", "FR" }, { "en-us-dvo", "DV" },
+		{ "de-ch", "DE" }, { "fr-be", "FR" }
+	};
+	const char *want = "US";
+	for (unsigned i = 0; i < sizeof MAP / sizeof MAP[0]; i++) {
+		if (!strcmp(g_keymaps[keymap], MAP[i].x16)) want = MAP[i].circle;
+	}
+	strcpy(const_cast<char *>(CKernelOptions::Get()->GetKeyMap()), want);
+	m_KeyMap = CKeyMap();
 }
 
 int CX16Input::GetChar(void)
