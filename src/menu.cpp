@@ -12,6 +12,7 @@
 #include "lang.h"
 #include "hdmi_aspect.h"
 #include "hosttime.h"
+#include "net/network.h"
 #include <circle/timer.h>
 #include <fatfs/ff.h>
 #include <string.h>
@@ -32,13 +33,15 @@ int g_lang = 0;
 static const u32 C_BG = 0xFF101830, C_FG = 0xFFE0E0E0, C_SEL = 0xFF3060C0, C_HI = 0xFFFFD040,
                  C_DIM = 0xFF90A0B0, C_TITLE = 0xFF204080, C_OK = 0xFF60E080, C_WARN = 0xFFFF8060;
 
+enum { T_WEBPASS, T_HOSTNAME, T_SSID, T_PSK };  /* what a text is asked for */
+
 enum {                                    /* rows */
 	R_RESUME = 1, R_DISK, R_PRG, R_RESET, R_REBOOT,
 	R_EJECT, R_CART, R_CART_EJECT, R_FAST, R_RUN, R_CACHE,
 	R_RAM, R_CPU, R_KEYMAP, R_MIDLINE, R_YMIRQ,
 	R_ASPECT, R_SCAN, R_SYNC, R_AUDIO, R_VOLUME,
 	R_PORT1, R_PORT2, R_PORT3, R_PORT4, R_PADTEST, R_MAP1, R_MAP2, R_MAP3, R_MAP4,
-	R_TIMENET, R_DATE, R_TZ, R_DST,
+	R_NETMODE, R_WIFI, R_TIMENET, R_DATE, R_TZ, R_DST, R_WEB, R_WEBPASS, R_HOSTNAME,
 	R_LANG, R_CLOCK, R_THERM, R_LOG
 };
 
@@ -217,6 +220,23 @@ void CX16Menu::BuildPage(void)
 		}
 		break;
 
+	case PgNet: {
+		const CNetworkManager *net = CNetworkManager::Get();
+		static const char *const M_ES[4] = { "apagada", "automática", "WiFi", "cable" }, *const M_EN[4] = { "off", "automatic", "WiFi", "cable" };
+		static const char *const D_ES[4] = { "no", "Europa", "siempre", "EE. UU." }, *const D_EN[4] = { "no", "Europe", "always", "USA" };
+		Value(R_NETMODE, L("Red de la Raspberry", "Network of the Raspberry"), L("Automática: WiFi si hay una red guardada; si no, el cable. Al reiniciar.", "Automatic: WiFi if a network is saved, otherwise the cable. After restarting."), "%s", L(M_ES[s->net_mode], M_EN[s->net_mode]));
+		Info_(L("Estado", "State"), "%s", net ? net->GetStateText() : "");
+		Action(R_WIFI, L("Elegir red WiFi...", "Choose WiFi network..."), L("Busca las redes y guarda la contraseña en la tarjeta. Hace falta un teclado.", "Looks for networks and saves the password on the card. Needs a keyboard."));
+		Value(R_WEB, L("Página web", "Web page"), L("Para pasar ficheros desde el ordenador o el móvil. Al reiniciar.", "To move files from a computer or phone. After restarting."), "%s",
+		      s->web == 0 ? L("no", "off") : s->web == 1 ? L("sí", "on") : L("solo leer", "read only"));
+		Action(R_WEBPASS, L("Contraseña de la web...", "Password of the web page..."), L("Vacía: entra cualquiera que esté en tu red.", "Empty: anyone in your network can enter."), "%s", s->web_password[0] ? "********" : L("(sin contraseña)", "(no password)"));
+		Action(R_HOSTNAME, L("Nombre en la red...", "Name in the network..."), L("La página responde también en http://nombre.local/", "The page also answers at http://name.local/"), "%s", s->hostname);
+		Value(R_TIMENET, L("Hora por internet", "Time from the internet"), L("Pone el reloj del X16 al conectar. Al reiniciar.", "Sets the X16's clock when connected. After restarting."), "%s", on_off(s->time_net));
+		Value(R_TZ, L("Zona horaria", "Time zone"), L("Diferencia con la hora universal, sin contar el horario de verano.", "Difference to universal time, without summer time."), "UTC%c%d:%02d", s->tz < 0 ? '-' : '+', abs(s->tz) / 60, abs(s->tz) % 60);
+		Value(R_DST, L("Horario de verano", "Summer time"), L("Las fechas del cambio.", "The dates of the change."), "%s", L(D_ES[s->dst], D_EN[s->dst]));
+		break;
+	}
+
 	case PgSystem: {
 		Value(R_LANG, L("Idioma", "Language"), L("Del menú.", "Of the menu."), "%s", L("español", "English"));
 		uint8_t d[7];
@@ -316,6 +336,11 @@ void CX16Menu::Change(int id, int dir)
 		}
 		break;
 	}
+	case R_NETMODE: s->net_mode = cycle(s->net_mode, step, 0, 3); m_bNeedReboot = true; break;
+	case R_WEB: s->web = cycle(s->web, step, 0, 2); m_bNeedReboot = true; break;
+	case R_TIMENET: s->time_net ^= 1; m_bNeedReboot = true; break;
+	case R_TZ: s->tz = cycle(s->tz / 30, step, -24, 28) * 30; HostTimeZone(s->tz, s->dst); break;
+	case R_DST: s->dst = cycle(s->dst, step, 0, 3); HostTimeZone(s->tz, s->dst); break;
 	case R_LANG: g_lang = s->lang ^= 1; break;
 	case R_CLOCK: s->clock_mode = cycle(s->clock_mode, step, 0, 2); break;
 	case R_THERM:
@@ -348,6 +373,9 @@ void CX16Menu::Activate(int id)
 		m_bNeedReset = true;
 		Status("%s", L("Cartucho quitado", "Cartridge removed"));
 		break;
+	case R_WIFI: OpenWiFi(); break;
+	case R_WEBPASS: AskText(L("Contraseña de la web", "Password of the web page"), "", 32, T_WEBPASS); break;
+	case R_HOSTNAME: AskText(L("Nombre en la red", "Name in the network"), m_pSet->hostname, 32, T_HOSTNAME); break;
 	case R_PADTEST: m_Screen = ScrPadTest; m_pInput->SetPadCapture(TRUE); break;
 	case R_MAP1: case R_MAP2: case R_MAP3: case R_MAP4:
 		m_nPadSel = id - R_MAP1;
@@ -492,6 +520,37 @@ void CX16Menu::UseCard(void)
 	Close();
 }
 
+void CX16Menu::Eject(void)
+{
+	m_pSet->disk[0] = 0;
+	machine_request_disk("");
+	Save();
+}
+
+bool CX16Menu::OpenFile(const char *path)
+{
+	if (strlen(path) >= sizeof m_pSet->disk) return false;
+	if (has_ext(path, ".img")) {
+		strcpy(m_pSet->disk, path);
+		machine_request_disk(path);
+	} else if (has_ext(path, ".prg")) {
+		machine_request_prg(path, m_pSet->run_prg);
+	} else if (has_ext(path, ".crt")) {
+		boolean was = m_bOpen;
+		if (!was) Open();                         /* it goes in with the machine stopped */
+		bool ok = machine_insert_cart(path);
+		snprintf(m_pSet->cart, sizeof m_pSet->cart, "%s", ok ? path : "");
+		m_bNeedReset = true;
+		if (!was) Close();
+		return ok;
+	} else {
+		return false;
+	}
+	if (m_bOpen) Close();
+	else Save();
+	return true;
+}
+
 void CX16Menu::ActivateBrowse(void)
 {
 	if (m_nSel < 0 || m_nSel >= m_nEntries) return;
@@ -585,10 +644,135 @@ void CX16Menu::StepText(void)
 	}
 }
 
-void CX16Menu::TextDone(void) {}
-void CX16Menu::OpenWiFi(void) {}
-void CX16Menu::WiFiConnect(const char *, const char *) {}
-void CX16Menu::DrawWiFi(void) {}
+void CX16Menu::TextDone(void)
+{
+	switch (m_nTextFor) {
+	case T_WEBPASS: snprintf(m_pSet->web_password, sizeof m_pSet->web_password, "%s", m_Text); break;
+	case T_HOSTNAME: {
+		unsigned n = 0;                           /* letters, digits and hyphens */
+		for (const char *p = m_Text; *p; p++) {
+			if (strchr("0123456789-", *p) || ((*p | 32) >= 'a' && (*p | 32) <= 'z')) m_pSet->hostname[n++] = *p;
+		}
+		m_pSet->hostname[n] = 0;
+		if (!n) strcpy(m_pSet->hostname, "x16metal");
+		m_bNeedReboot = true;
+		break;
+	}
+	case T_SSID:
+		if (!CWiFiConfig::IsValidSSID(m_Text)) break;
+		snprintf(m_WiFiSSID, sizeof m_WiFiSSID, "%s", m_Text);
+		m_bWiFiHidden = true;
+		AskText(L("Contraseña de la red (vacía si no tiene)", "Password of the network (empty if none)"), "", WIFI_PSK_MAX, T_PSK);
+		m_TextBack = ScrWiFi;
+		break;
+	case T_PSK: WiFiConnect(m_WiFiSSID, m_Text, m_bWiFiHidden); break;
+	}
+}
+
+/* ---- WiFi ------------------------------------------------------------------------------- */
+
+void CX16Menu::OpenWiFi(void)
+{
+	CNetworkManager *net = CNetworkManager::Get();
+	DrawFrame(L("Red WiFi", "WiFi network"));
+	m_pDisplay->Text(16, 90, L("Buscando redes...", "Looking for networks..."), C_FG, C_BG);
+	m_pDisplay->Present();
+
+	if (!m_pWiFi) m_pWiFi = (TWiFiRow *) calloc(MAX_WIFI + WIFI_MAX_NETWORKS + 1, sizeof(TWiFiRow));
+	TWiFiScanEntry *scan = new TWiFiScanEntry[MAX_WIFI];
+	unsigned n = 0;
+	const char *error = "";
+	if (!m_pWiFi || !net->ScanWiFi(scan, MAX_WIFI, &n, &error)) {
+		Status("%s", error);
+		n = 0;
+		if (!m_pWiFi || !CNetworkManager::ModelHasWiFi()) {
+			delete[] scan;
+			return;
+		}
+	}
+	CWiFiConfig *cfg = new CWiFiConfig;
+	CNetworkManager::LoadWiFiConfig(cfg);
+	m_nWiFi = 0;
+	for (unsigned i = 0; i < n; i++) {
+		TWiFiRow *r = &m_pWiFi[m_nWiFi++];
+		snprintf(r->ssid, sizeof r->ssid, "%s", scan[i].SSID);
+		r->rssi = scan[i].nRSSI;
+		r->open = scan[i].bOpen;
+		r->saved = cfg->Find(r->ssid) >= 0;
+		r->seen = true;
+		r->other = false;
+	}
+	delete[] scan;
+	for (unsigned i = 0; i < cfg->GetCount(); i++) {          /* saved ones that are not in sight */
+		bool seen = false;
+		for (int j = 0; j < m_nWiFi; j++) seen |= !strcmp(m_pWiFi[j].ssid, cfg->Get(i)->SSID);
+		if (seen) continue;
+		TWiFiRow *r = &m_pWiFi[m_nWiFi++];
+		snprintf(r->ssid, sizeof r->ssid, "%s", cfg->Get(i)->SSID);
+		r->saved = true;
+		r->seen = r->open = r->other = false;
+	}
+	delete cfg;
+	m_pWiFi[m_nWiFi++].other = true;
+	m_Screen = ScrWiFi;
+	m_nSel = m_nTop = 0;
+}
+
+void CX16Menu::WiFiConnect(const char *ssid, const char *psk, bool hidden)
+{
+	CWiFiConfig *cfg = new CWiFiConfig;
+	if (!CNetworkManager::LoadWiFiConfig(cfg)) {
+		Status("%s", L("wpa_supplicant.conf tiene algo que no entiendo: no lo toco", "wpa_supplicant.conf has something unknown: it stays as it is"));
+	} else if (psk ? !cfg->Add(ssid, psk, hidden) : !cfg->MakeFirst(ssid)) {
+		Status("%s", psk && psk[0] ? L("La contraseña tiene que tener entre 8 y 63 caracteres", "The password must have 8 to 63 characters")
+		                           : L("Ya hay demasiadas redes guardadas: borra una", "Too many saved networks: forget one"));
+	} else {
+		if (!cfg->GetCountry()[0]) cfg->SetCountry("ES");
+		if (CNetworkManager::SaveWiFiConfig(*cfg)) {
+			if (m_pSet->net_mode == 0 || m_pSet->net_mode == 3) m_pSet->net_mode = 1;
+			m_bNeedReboot = true;
+			m_nSel = 0;
+			Back();
+			Status(L("%s guardada: conecta al reiniciar la Raspberry (Inicio)", "%s saved: connects after restarting the Raspberry (Home)"), ssid);
+		} else {
+			Status("%s", plat_card_lent() ? L("Quita antes la tarjeta de la Pi como disco del X16", "First eject the Pi's card from the X16")
+			                              : L("No se ha podido guardar en la tarjeta", "It could not be saved on the card"));
+		}
+	}
+	delete cfg;
+}
+
+void CX16Menu::WiFiForget(const char *ssid)
+{
+	CWiFiConfig *cfg = new CWiFiConfig;
+	if (CNetworkManager::LoadWiFiConfig(cfg) && cfg->Remove(ssid) && CNetworkManager::SaveWiFiConfig(*cfg)) {
+		for (int i = 0; i < m_nWiFi; i++) {
+			if (!strcmp(m_pWiFi[i].ssid, ssid)) m_pWiFi[i].saved = false;
+		}
+		Status(L("%s olvidada", "%s forgotten"), ssid);
+	}
+	delete cfg;
+}
+
+void CX16Menu::DrawWiFi(void)
+{
+	DrawFrame(L("Red WiFi", "WiFi network"));
+	if (m_nSel < m_nTop) m_nTop = m_nSel;
+	if (m_nSel >= m_nTop + ROWS) m_nTop = m_nSel - ROWS + 1;
+	for (int r = 0; r < ROWS && m_nTop + r < m_nWiFi; r++) {
+		const TWiFiRow *w = &m_pWiFi[m_nTop + r];
+		char v[60];
+		if (w->other) {
+			DrawRow(r, m_nTop + r == m_nSel, L("Otra (oculta)...", "Another one (hidden)..."), "", C_HI);
+			continue;
+		}
+		if (w->seen) snprintf(v, sizeof v, "%4d dBm  %s%s", w->rssi, w->open ? L("abierta  ", "open  ") : "", w->saved ? L("guardada", "saved") : "");
+		else snprintf(v, sizeof v, "%s", w->saved ? L("guardada, no se ve", "saved, out of sight") : "");
+		DrawRow(r, m_nTop + r == m_nSel, w->ssid, v, C_FG, 320);
+	}
+	Footer(L("Enter: conectar   Supr: olvidarla   Esc: volver", "Enter: connect   Del: forget it   Esc: back"),
+	       L("Cuanto más cerca de 0, más señal. Solo redes de 2,4 GHz.", "The closer to 0, the stronger. Only 2.4 GHz networks."));
+}
 
 /* ---- pads ---------------------------------------------------------------------------- */
 
@@ -713,6 +897,25 @@ boolean CX16Menu::Step(void)
 			else if (k == NavLeft) GoUp();
 			else if (k == NavEnter || k == NavRight) ActivateBrowse();
 			else NavList(k, m_nEntries);
+		} else if (m_Screen == ScrWiFi) {
+			const TWiFiRow *w = &m_pWiFi[m_nSel];
+			if (k == NavBack) {
+				Back();
+			} else if (k == NavDelete && w->saved) {
+				WiFiForget(w->ssid);
+			} else if (k == NavEnter && w->other) {
+				AskText(L("Nombre de la red", "Name of the network"), "", WIFI_SSID_MAX, T_SSID);
+			} else if (k == NavEnter && (w->saved || w->open)) {
+				WiFiConnect(w->ssid, w->saved ? 0 : "", false);
+			} else if (k == NavEnter) {
+				char title[80];
+				snprintf(title, sizeof title, L("Contraseña de %s", "Password of %s"), w->ssid);
+				snprintf(m_WiFiSSID, sizeof m_WiFiSSID, "%s", w->ssid);
+				m_bWiFiHidden = false;
+				AskText(title, "", WIFI_PSK_MAX, T_PSK);
+			} else {
+				NavList(k, m_nWiFi);
+			}
 		} else if (m_Screen == ScrDate) {
 			static const int LO[5] = { 1, 1, 24, 0, 0 }, HI[5] = { 31, 12, 99, 23, 59 };
 			if (k == NavBack) Back();

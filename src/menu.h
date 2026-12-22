@@ -24,6 +24,9 @@ public:
 	boolean IsOpen(void) const { return m_bOpen; }
 	/* core 0: handle pending navigation; returns TRUE when a reboot was asked */
 	boolean Step(void);
+	/* a file of the card, as if chosen in the menu: disk image, program or cartridge */
+	bool OpenFile(const char *path);
+	void Eject(void);
 	TMenuInfo Info;
 
 private:
@@ -33,7 +36,7 @@ private:
 	enum TKind { KInfo, KAction, KValue };
 	struct TRow { int id; TKind kind; char label[60]; char value[80]; const char *help; };
 	struct TEntry { char name[128]; bool dir, special; unsigned long long size; };
-	struct TWiFiRow { char ssid[33]; int rssi; bool open, saved, seen; };
+	struct TWiFiRow { char ssid[33]; int rssi; bool open, saved, seen, other; };
 	enum { MAX_ROWS = 16, ROWS = 18, MAX_ENTRIES = 1024, MAX_WIFI = 24 };
 
 	/* building a page */
@@ -76,7 +79,8 @@ private:
 	void TextDone(void);
 	void StepPadMap(void);
 	void OpenWiFi(void);
-	void WiFiConnect(const char *ssid, const char *psk);
+	void WiFiConnect(const char *ssid, const char *psk, bool hidden);
+	void WiFiForget(const char *ssid);
 
 	CX16Display *m_pDisplay;
 	CX16Input *m_pInput;
@@ -115,6 +119,7 @@ private:
 	TWiFiRow *m_pWiFi;
 	int m_nWiFi;
 	char m_WiFiSSID[33];
+	bool m_bWiFiHidden;
 };
 
 #endif

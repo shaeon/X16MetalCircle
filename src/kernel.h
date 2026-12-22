@@ -26,6 +26,8 @@
 #include "settings.h"
 #include "audio_out.h"
 #include "governor.h"
+#include "net/network.h"
+#include <circle/sched/scheduler.h>
 
 #define X16METAL_VERSION "test 3 (22-Dec-2026)"
 
@@ -78,6 +80,8 @@ private:
 	CSerialDevice   m_Serial;
 	CLogger         m_Logger;
 	CUSBHCIDevice   m_USB;
+	CScheduler      m_Scheduler;        /* the network's tasks share core 0 with the main loop */
+	CNetworkManager m_Net;
 	CEMMCDevice     m_EMMC;
 	FATFS           m_FileSystem;
 	CConsole        m_Console;
@@ -101,6 +105,7 @@ private:
 	uint8_t         m_NVRAM[64];
 	unsigned        m_nNVRAMAge;        /* seconds since it changed, 0 = saved */
 	unsigned        m_nSeconds;
+	bool            m_bTimeKnown;
 	uint8_t        *m_pRom;
 	unsigned        m_nRomSize;
 };

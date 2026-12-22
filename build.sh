@@ -33,8 +33,12 @@ SRC="$WORK/circle-stdlib"
 [ -d "$SRC" ] || git clone --depth 1 -b "$CSTDLIB_TAG" https://github.com/smuehlst/circle-stdlib.git "$SRC"
 [ -f "$SRC/libs/circle/Rules.mk" ] && [ -f "$SRC/libs/circle-newlib/configure" ] ||
 	git -C "$SRC" submodule update --init --depth 1 libs/circle libs/circle-newlib
-# FatFs fast seek: random access into multi-GB images without walking the FAT chain
-sed -i 's/#define FF_USE_FASTSEEK\t0/#define FF_USE_FASTSEEK\t1/' "$SRC/libs/circle/addon/fatfs/ffconf.h"
+# WiFi: wpa_supplicant, and the firmware of the chip (goes to the card, not into the kernel)
+[ -f "$SRC/libs/circle/addon/wlan/hostap/wpa_supplicant/Makefile.circle" ] ||
+	git -C "$SRC/libs/circle" submodule update --init --depth 1 addon/wlan/hostap
+WFW="$SRC/libs/circle/addon/wlan/firmware"
+[ -s "$WFW/brcmfmac43456-sdio.clm_blob" ] || make -C "$WFW" firmware ||
+	echo "WARNING: no WiFi firmware (see $WFW/Makefile); the cable works without it"
 
 OUT="$ROOT/sdcard"; mkdir -p "$OUT/x16"
 
@@ -55,6 +59,7 @@ for R in $TARGETS; do
 		done
 		touch "$S/.done"
 	fi
+	JOBS="$JOBS" "$ROOT/tools/circle/patch_circle.sh" "$C" >> "$S/circle.log" 2>&1 || { tail -40 "$S/circle.log"; exit 1; }
 	# each model has its own objects
 	B="$WORK/x16-r$R"; [ "$QEMU" = 1 ] && B="$B-qemu"; mkdir -p "$B"
 	for D in Makefile src x16core shim tools roms; do [ -e "$ROOT/$D" ] && cp -au "$ROOT/$D" "$B/"; done
@@ -79,6 +84,7 @@ for f in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat LICENCE.broadcom
 		{ rm -f "$FW/$f"; echo "WARNING: download $f by hand into $FW"; continue; }
 	cp "$FW/$f" "$OUT/"
 done
+mkdir -p "$OUT/firmware"; cp "$WFW"/brcmfmac434* "$OUT/firmware/" 2>/dev/null || true
 [ -f "$ROOT/roms/rom.bin" ] && cp "$ROOT/roms/rom.bin" "$OUT/x16/"
 echo
 echo "Done: copy the contents of $OUT to a FAT32 SD card."

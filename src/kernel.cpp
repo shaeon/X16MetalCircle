@@ -59,13 +59,14 @@ CKernel::CKernel(void)
 	m_Timer(&mInterrupt),
 	m_Logger(LogNotice, &m_Timer),
 	m_USB(&mInterrupt, &m_Timer, TRUE),
+	m_Net(&m_Settings),
 	m_EMMC(&mInterrupt, &m_Timer, &mActLED),
 	m_Console(&mNullDevice, &m_Serial),
 	m_Throttle(CPUSpeedLow),              /* the governor raises it when needed */
 	m_pDisplay(0),
 	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
 	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
-	m_nNVRAMAge(0), m_nSeconds(0), m_pRom(0), m_nRomSize(0)
+	m_nNVRAMAge(0), m_nSeconds(0), m_bTimeKnown(false), m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
 	SettingsDefaults(&m_Settings);
@@ -239,11 +240,14 @@ void CKernel::Housekeeping(void)
 	m_nSeconds++;
 	HostTimeUpdate();
 	/* the X16's clock counts CPU cycles: it gains while following the display or loading fast */
-	if (HostTimeValid() && m_nSeconds % 60 == 5) {
+	bool valid = HostTimeValid();
+	if (valid && (!m_bTimeKnown || m_nSeconds % 60 == 5)) {
 		uint8_t d[7];
 		HostTimeGet(d);
 		machine_set_rtc(d);
 	}
+	m_bTimeKnown = valid;
+	m_Net.Process();
 	/* the settings that the X16 keeps itself (F9, screen mode...): two seconds after the last change */
 	if (machine_take_nvram(m_NVRAM)) {
 		m_nNVRAMAge = 1;
@@ -359,6 +363,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	}
 #endif
 
+	m_Net.Start();
 	if (m_Settings.sync_video) {
 		d->SyncToDisplay();
 	}
@@ -377,6 +382,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	for (;;) {
 		bool did = machine_service_io();
 		d->Poll();                                           /* show finished frames at once */
+		if (m_Net.GetState() != NetStateOff) {
+			m_Scheduler.Yield();                         /* the network's turn */
+		}
 		unsigned now = CTimer::Get()->GetTicks();            /* 100 ticks per second */
 		if (now == tickPoll) {                               /* the rest, 100 times per second is plenty */
 			if (!did) {
@@ -403,6 +411,13 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 			} else {
 				m_pMenu->Open();
 			}
+		}
+		{
+			char path[200];
+			TWebAction a = WebTakeRequest(path, sizeof path);    /* asked for in the web page */
+			if (a == WebOpen) m_pMenu->OpenFile(path);
+			else if (a == WebEject) m_pMenu->Eject();
+			else if (a == WebReset) machine_request_reset();
 		}
 		if (m_pMenu->Step()) {
 			machine_save_cart();
