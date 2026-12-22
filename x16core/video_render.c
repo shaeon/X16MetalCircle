@@ -37,7 +37,7 @@ void vr_configure(unsigned index, unsigned count, unsigned band)
 	r_vr_band = band ? band : 4;
 }
 void vr_set_mhz(unsigned char m) { r_MHZ = m; }
-void vr_set_warp(_Bool w) { r_warp_mode = w; }
+void vr_set_warp(_Bool w) { r_warp_mode = w; r_video_touch(); }
 unsigned vr_band(void) { return r_vr_band; }
 unsigned vr_count(void) { return r_vr_count; }
 unsigned vr_index(void) { return r_vr_index; }

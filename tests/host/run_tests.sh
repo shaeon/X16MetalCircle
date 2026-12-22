@@ -45,3 +45,7 @@ echo "PASS: YM idle skip"
 # HDMI AVI InfoFrame patcher against a simulated register file (VIC 1, aspect bits, checksum, refusals)
 g++ -O1 -w -I$R/tests/host/stubs -I$R/src $R/tests/host/test_avi.cpp $R/src/hdmi_aspect.cpp -o avi_test
 ./avi_test
+
+# clock governor
+gcc -std=gnu11 -O1 -Wall -I$R/src $R/tests/host/test_governor.c $R/src/governor.c -o gov_test
+./gov_test && echo "PASS: clock governor"

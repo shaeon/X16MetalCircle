@@ -19,7 +19,7 @@ void     r_video_write(uint8_t reg, uint8_t value);
 uint8_t  r_video_read(uint8_t reg, bool debugOn);
 bool     r_video_step(float mhz, float steps, bool midline);
 void     r_video_init_headless(void);
-const uint8_t *r_video_framebuffer(void);
+const uint16_t *r_video_framebuffer(void);
 bool     r_video_frame_was_rendered(void);
 extern bool r_warp_mode;
 extern uint8_t r_MHZ;
@@ -35,7 +35,7 @@ typedef struct {
 	void     (*write)(uint8_t reg, uint8_t value);
 	uint8_t  (*read)(uint8_t reg, bool debug);
 	bool     (*step)(float mhz, float steps, bool midline);
-	const uint8_t *(*framebuffer)(void);
+	const uint16_t *(*framebuffer)(void);   /* 640x480 RGB565 */
 	bool     (*frame_was_rendered)(void);
 } vr_api_t;
 extern const vr_api_t vr_api;     /* replica A (renderer 0) */

@@ -1,4 +1,4 @@
-/* display.h - 640x480x32 frame buffer with 3 emulator pages + 1 menu page */
+/* display.h - 640x480x16 (RGB565) frame buffer with 3 emulator pages + 1 menu page */
 #ifndef X16METAL_DISPLAY_H
 #define X16METAL_DISPLAY_H
 
@@ -34,7 +34,10 @@ public:
 	void Present(void);                  /* make the menu page visible */
 
 private:
-	u32 *PageBase(unsigned page) const;
+	/* volatile: the frame buffer is device memory, where the vector stores that
+	 * the compiler would use for plain loops can fault (alignment) */
+	volatile u16 *Row(unsigned page, int y) const;
+	static u16 To565(u32 c) { return (u16) (((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F)); }
 
 	unsigned m_nRenderers;
 	int m_nFbW, m_nFbH;           /* frame buffer size: always 640x480 */

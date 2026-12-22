@@ -69,7 +69,7 @@ static int test_run(unsigned renderers, unsigned frames, const char *out)
 	printf("renderers=%u machine_frames=%llu rendered_frames=%u time=%.2fs disk_attached=%d cache=%u%%\n",
 	       renderers, (unsigned long long)machine_frames(), n, (t1 - t0) / 1e6,
 	       machine_disk_attached(), machine_disk_cache_percent());
-	{ extern uint8_t host_pages[][1280*720*4]; char rn[300]; snprintf(rn, sizeof rn, "%s.raw", out); FILE *r = fopen(rn, "wb"); fwrite(host_pages[4], 1, 1280*720*4, r); fclose(r); }
+	{ extern uint8_t host_pages[][640*480*2]; char rn[300]; snprintf(rn, sizeof rn, "%s.raw", out); FILE *r = fopen(rn, "wb"); fwrite(host_pages[4], 1, 640*480*2, r); fclose(r); }
 	FILE *f = fopen(out, "w");
 	for (unsigned i = 0; i < n && i < 4096; i++) fprintf(f, "%u %08x\n", i, host_frame_crc[i]);
 	fclose(f);

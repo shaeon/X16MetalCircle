@@ -16,6 +16,8 @@ void SettingsDefaults(TSettings *s)
 	s->keymap = 0;
 	s->cache_mb = 256;
 	s->therm_limit = 75;
+	s->clock_mode = 0;
+	s->therm_log = true;
 }
 
 void SettingsLoad(TSettings *s, const char *path)
@@ -41,12 +43,15 @@ void SettingsLoad(TSettings *s, const char *path)
 		else if (!strcmp(line, "ram_banks")) s->ram_banks = (unsigned) atoi(eq);
 		else if (!strcmp(line, "keymap")) s->keymap = (unsigned) atoi(eq);
 		else if (!strcmp(line, "cache_mb")) s->cache_mb = (unsigned) atoi(eq);
+		else if (!strcmp(line, "clock_mode")) s->clock_mode = (unsigned) atoi(eq);
+		else if (!strcmp(line, "therm_log")) s->therm_log = atoi(eq) != 0;
 		else if (!strcmp(line, "therm_limit")) s->therm_limit = (unsigned) atoi(eq);
 	}
 	fclose(f);
 	if (s->ram_banks < 1 || s->ram_banks > 256) s->ram_banks = 64;
 	if (s->cache_mb < 8 || s->cache_mb > 600) s->cache_mb = 256;
 	if (s->therm_limit != 0 && (s->therm_limit < 50 || s->therm_limit > 84)) s->therm_limit = 75;
+	if (s->clock_mode > 2) s->clock_mode = 0;
 }
 
 void SettingsSave(const TSettings *s, const char *path)
@@ -56,9 +61,9 @@ void SettingsSave(const TSettings *s, const char *path)
 		return;
 	}
 	fprintf(f, "disk=%s\nprg_dir=%s\nimg_dir=%s\nfast_load=%d\nrun_prg=%d\nhdmi_audio=%d\nvideo_mode=%u\n"
-	           "ram_banks=%u\nkeymap=%u\ncache_mb=%u\ntherm_limit=%u\n",
+	           "ram_banks=%u\nkeymap=%u\ncache_mb=%u\ntherm_limit=%u\nclock_mode=%u\ntherm_log=%d\n",
 	        s->disk, s->prg_dir, s->img_dir, s->fast_load, s->run_prg, s->hdmi_audio, s->video_mode,
-	        s->ram_banks, s->keymap, s->cache_mb, s->therm_limit);
+	        s->ram_banks, s->keymap, s->cache_mb, s->therm_limit, s->clock_mode, s->therm_log);
 	fclose(f);
 }
 

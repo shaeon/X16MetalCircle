@@ -30,22 +30,22 @@ CX16Display::CX16Display(unsigned nRenderers)
 
 boolean CX16Display::Initialize(void)
 {
-	m_pFB = new CBcmFrameBuffer(m_nFbW, m_nFbH, 32, m_nFbW, m_nFbH * (PAGES + 1));
+	m_pFB = new CBcmFrameBuffer(m_nFbW, m_nFbH, 16, m_nFbW, m_nFbH * (PAGES + 1));
 	if (!m_pFB->Initialize()) {
 		return FALSE;
 	}
 	m_pBase = (u8 *) (uintptr) m_pFB->GetBuffer();
 	m_nPitch = m_pFB->GetPitch();
-	if (m_nPitch < (unsigned) m_nFbW * 4) {
+	if (m_nPitch < (unsigned) m_nFbW * 2) {
 		return FALSE;
 	}
 	memset(m_pBase, 0, (size_t) m_nPitch * m_nFbH * (PAGES + 1));
 	return TRUE;
 }
 
-u32 *CX16Display::PageBase(unsigned page) const
+volatile u16 *CX16Display::Row(unsigned page, int y) const
 {
-	return (u32 *) (m_pBase + (size_t) page * m_nFbH * m_nPitch);
+	return (volatile u16 *) (m_pBase + ((size_t) page * m_nFbH + y) * m_nPitch);
 }
 
 u8 *CX16Display::AcquirePage(unsigned seq, unsigned *pitch)
@@ -56,7 +56,7 @@ u8 *CX16Display::AcquirePage(unsigned seq, unsigned *pitch)
 		x16_wait(&spins);                 /* waiting for the screen to flip */
 	}
 	*pitch = m_nPitch;
-	return (u8 *) PageBase(seq % PAGES);
+	return (u8 *) Row(seq % PAGES, 0);
 }
 
 void CX16Display::ReleasePage(unsigned, unsigned seq)
@@ -66,6 +66,7 @@ void CX16Display::ReleasePage(unsigned, unsigned seq)
 		__atomic_store_n(&m_nDone[slot], 0, __ATOMIC_RELAXED);
 		/* frames complete strictly in order (each renderer releases in order) */
 		__atomic_store_n(&m_nComplete, seq + 1, __ATOMIC_RELEASE);
+		x16_wake();                       /* core 0 shows it now, not at its next wake-up */
 	}
 }
 
@@ -96,38 +97,38 @@ void CX16Display::Present(void) { m_pFB->SetVirtualOffset(0, MENU_PAGE * m_nFbH)
 
 void CX16Display::Clear(u32 color)
 {
-	u32 *pg = PageBase(MENU_PAGE);
+	const u16 c = To565(color);
 	for (int j = 0; j < m_nFbH; j++) {
-		u32 *row = (u32 *) ((u8 *) pg + (size_t) j * m_nPitch);
-		for (int i = 0; i < m_nFbW; i++) row[i] = color;
+		volatile u16 *row = Row(MENU_PAGE, j);
+		for (int i = 0; i < m_nFbW; i++) row[i] = c;
 	}
 }
 
 void CX16Display::FillRect(int x, int y, int w, int h, u32 color)
 {
-	u32 *pg = PageBase(MENU_PAGE);
+	const u16 c = To565(color);
 	for (int j = y; j < y + h && j < m_nFbH; j++) {
 		if (j < 0) continue;
-		u32 *row = (u32 *) ((u8 *) pg + (size_t) j * m_nPitch);
+		volatile u16 *row = Row(MENU_PAGE, j);
 		for (int i = x; i < x + w && i < m_nFbW; i++) {
-			if (i >= 0) row[i] = color;
+			if (i >= 0) row[i] = c;
 		}
 	}
 }
 
 void CX16Display::Text(int x, int y, const char *s, u32 fg, u32 bg, int scale)
 {
-	u32 *pg = PageBase(MENU_PAGE);
+	const u16 f = To565(fg), b = To565(bg);
 	unsigned cw = m_Font.GetCharWidth(), ch = m_Font.GetCharHeight();
 	for (; *s; s++, x += (int) cw * scale) {
 		for (unsigned cy = 0; cy < ch; cy++) {
 			CCharGenerator::TPixelLine line = m_Font.GetPixelLine(*s, cy);
 			for (unsigned cx = 0; cx < cw; cx++) {
-				u32 col = m_Font.GetPixel(cx, line) ? fg : bg;
+				u16 col = m_Font.GetPixel(cx, line) ? f : b;
 				for (int sy = 0; sy < scale; sy++) {
 					int py = y + (int) cy * scale + sy;
 					if (py < 0 || py >= m_nFbH) continue;
-					u32 *row = (u32 *) ((u8 *) pg + (size_t) py * m_nPitch);
+					volatile u16 *row = Row(MENU_PAGE, py);
 					for (int sx = 0; sx < scale; sx++) {
 						int px = x + (int) cx * scale + sx;
 						if (px >= 0 && px < m_nFbW) row[px] = col;

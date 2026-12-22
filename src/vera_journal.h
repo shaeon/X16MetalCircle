@@ -68,6 +68,7 @@ typedef struct {
 	uint32_t   head;      /* private, same value as published head           */
 	uint32_t   min_tail;  /* cached minimum of consumer tails                */
 	uint64_t   stalls;
+	uint32_t   pend;      /* clocks stepped, not in the ring yet            */
 } vj_producer_t;
 
 /* consumer-local state */
@@ -94,6 +95,7 @@ static inline void vj_producer_init(vj_producer_t *p, vj_ring_t *r)
 	p->head = r->head;
 	p->min_tail = 0;
 	p->stalls = 0;
+	p->pend = 0;
 }
 
 static inline uint32_t vj_min_tail(vj_ring_t *r)
@@ -123,7 +125,7 @@ static inline void vj_publish(vj_producer_t *p)
 /* Publishing is batched: the shared 'head' cache line bounces between cores on
  * every store, so events are published every 8th push, on every STEP, when the
  * ring is full, and on demand (vj_publish). */
-static inline void vj_push(vj_producer_t *p, uint32_t w, uint32_t x)
+static inline void vj_push_raw(vj_producer_t *p, uint32_t w, uint32_t x)
 {
 	vj_ring_t *r = p->r;
 	if (p->head - p->min_tail >= VJ_SIZE - 1) {
@@ -151,10 +153,25 @@ static inline void vj_push(vj_producer_t *p, uint32_t w, uint32_t x)
 	}
 }
 
+/* Consecutive STEPs are merged into one event (nothing happens between them, so
+ * the replicas end up in the same state). Kept below one scan line, because
+ * video_step() finishes at most one line per call: 200 clocks at 8 MHz = 625 of
+ * the 794/800 pixel clocks of a line. */
+#define VJ_STEP_MAX 200u
+static inline void vj_flush_step(vj_producer_t *p)
+{
+	if (p->pend) { uint32_t c = p->pend; p->pend = 0; vj_push_raw(p, VJ_STEP, c); }
+}
+static inline void vj_push(vj_producer_t *p, uint32_t w, uint32_t x)
+{
+	vj_flush_step(p);
+	vj_push_raw(p, w, x);
+}
 static inline void vj_push_step(vj_producer_t *p, uint32_t clocks)
 {
-	vj_push(p, VJ_STEP, clocks);
-	vj_publish(p);
+	if (p->pend + clocks > VJ_STEP_MAX) vj_flush_step(p);
+	p->pend += clocks;
+	if (p->pend >= VJ_STEP_MAX - 24u) { vj_flush_step(p); vj_publish(p); }
 }
 static inline void vj_push_write(vj_producer_t *p, uint8_t reg, uint8_t value)
 {

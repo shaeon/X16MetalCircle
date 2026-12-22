@@ -12,6 +12,8 @@ void audio_init(unsigned sample_rate, int num_audio_buffers);
 void audio_pull(int16_t *dst, unsigned frames);
 void audio_close(void);
 void audio_step(int cpu_clocks);
+#include <stdbool.h>
+bool audio_is_quiet(void);   /* [x16metal] a quarter of a second of exact silence */
 void audio_render();
 
 void audio_usage(void);

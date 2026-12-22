@@ -10,7 +10,9 @@ volatile int x16_wfe_ok = 0;
 
 #if defined(__aarch64__)
 
-#define EVNTI   9u     /* event on every 0->1 change of counter bit 9: 1024 ticks = 53 us at 19.2 MHz */
+/* event on every 0->1 change of counter bit 9: 1024 ticks = 53 us at 19.2 MHz
+ * (Pi 3); bit 10 at 54 MHz (Pi 4): 2048 ticks = 38 us */
+#define EVNTI   (cnt_freq() > 30000000u ? 10u : 9u)
 
 static volatile uint32_t g_ok_mask, g_bad_mask;
 static volatile uint32_t g_verdict;

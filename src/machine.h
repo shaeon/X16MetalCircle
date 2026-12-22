@@ -62,6 +62,10 @@ unsigned machine_disk_cache_percent(void);
 uint64_t machine_frames(void);
 uint64_t machine_journal_stalls(void);
 uint16_t machine_pc(void);
+/* work of the machine core since the last call: busy time, frames and late frames */
+void machine_take_work(uint32_t *us, uint32_t *frames, uint32_t *late);
+/* time that renderer core 0/1 spent waiting since the last call (us) */
+uint32_t render_core_take_idle(unsigned index);
 unsigned machine_load_pct(void);    /* % of real time the machine core is busy (100 = too slow) */
 bool     machine_has_renderers(void);
 

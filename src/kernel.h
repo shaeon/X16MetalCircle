@@ -25,6 +25,9 @@
 #include "menu.h"
 #include "settings.h"
 #include "audio_out.h"
+#include "governor.h"
+
+#define X16METAL_VERSION "test 1 (22-Dec-2026)"
 
 class CKernel;
 
@@ -66,6 +69,9 @@ public:
 private:
 	bool LoadRom(void);
 	void Fatal(const char *msg);
+	void SetClock(unsigned nMHz);
+	void ClockAndHeat(unsigned nTicks);     /* clock governor, temperature, log */
+	void LogHeat(unsigned nSeconds);
 
 	CTimer          m_Timer;
 	CSerialDevice   m_Serial;
@@ -82,6 +88,14 @@ private:
 	CX16PWMSound   *m_pPWM;
 	CX16HDMISound  *m_pHDMI;
 	TSettings       m_Settings;
+	governor_t      m_Governor;
+	unsigned        m_nMHz;             /* measured clock */
+	unsigned        m_nTemp;
+	unsigned        m_nLoad[3];         /* %: machine core, renderers */
+	unsigned        m_nLate;            /* late frames since the last log line */
+	unsigned        m_nTickLoad, m_nTickTherm, m_nTickLog;
+	unsigned        m_nLogRows;
+	char            m_LogText[1024];
 	uint8_t        *m_pRom;
 	unsigned        m_nRomSize;
 };

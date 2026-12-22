@@ -57,7 +57,9 @@ TNavKey CX16Input::GetNav(void)
 
 void CX16Input::Poll(void)
 {
+#if !defined(X16_QEMU) || RASPPI != 4
 	m_pUSB->UpdatePlugAndPlay();
+#endif
 
 	CUSBKeyboardDevice *kb = (CUSBKeyboardDevice *) CDeviceNameService::Get()->GetDevice("ukbd", 1, FALSE);
 	if (kb != m_pKeyboard) {

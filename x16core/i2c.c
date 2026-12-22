@@ -333,12 +333,16 @@ mouse_send_state(void)
 		int send_diff_x = mouse_diff_x > 255 ? 255 : (mouse_diff_x < -256 ? -256 : mouse_diff_x);
 		int send_diff_y = mouse_diff_y > 255 ? 255 : (mouse_diff_y < -256 ? -256 : mouse_diff_y);
 
-		mouse_send(send_diff_x, send_diff_y, buttons, wheel);
+		if (!mouse_send(send_diff_x, send_diff_y, buttons, wheel)) {
+			/* [x16metal] nobody is reading the mouse: forget the movement */
+			mouse_diff_x = mouse_diff_y = 0;
+			break;
+		}
 
 		mouse_diff_x -= send_diff_x;
 		mouse_diff_y -= send_diff_y;
 		wheel = 0;
-	} while (mouse_diff_x != 0 && mouse_diff_y != 0);
+	} while (mouse_diff_x != 0 || mouse_diff_y != 0);
 }
 
 void

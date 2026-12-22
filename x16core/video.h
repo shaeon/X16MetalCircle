@@ -12,7 +12,7 @@
 #include "glue.h"
 
 void video_init_headless(void);
-const uint8_t *video_framebuffer(void);
+const uint16_t *video_framebuffer(void);   /* RGB565 */
 bool video_frame_was_rendered(void);
 void video_reset(void);
 bool video_step(float mhz, float steps, bool midline);

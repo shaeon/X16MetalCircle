@@ -91,6 +91,13 @@ static int16_t ym_buf[2 * SAMPLES_PER_BUFFER];
 static int16_t fs_buf[2 * SAMPLES_PER_BUFFER];
 
 uint32_t host_sample_rate = 0;
+static uint32_t quiet_run = 0;    /* samples of silence so far */
+
+bool
+audio_is_quiet(void)
+{
+	return audio_dev == 0 || quiet_run > host_sample_rate / 4;
+}
 
 static void
 audio_callback(void *userdata, Uint8 *stream, int len)
@@ -354,6 +361,11 @@ audio_render()
 		int32_t mix_l = (vera_out_l >> 13) + (ym_out_l >> 15) + (fs_out_l >> 12);
 		int32_t mix_r = (vera_out_r >> 13) + (ym_out_r >> 15) + (fs_out_r >> 12);
 		uint32_t amp = SDL_max(SDL_abs(mix_l), SDL_abs(mix_r));
+		if (amp) {
+			quiet_run = 0;
+		} else if (quiet_run < 0x7fffffff) {
+			quiet_run++;
+		}
 		if (amp > 32767) {
 			uint32_t limiter_amp_new = (32767 << 16) / amp;
 			limiter_amp = SDL_min(limiter_amp_new, limiter_amp);

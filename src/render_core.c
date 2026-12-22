@@ -18,15 +18,46 @@
 #define H 480
 #define BAND 4
 
-/* 1:1 copy of the lines this renderer owns. */
-static void copy_bands_1to1(const uint8_t *src, uint8_t *dst, unsigned pitch,
+/* The frame buffer is device memory (no cache, no write combining): use the widest
+ * stores that are safe there. dst, src and n are multiples of 8. */
+static inline void fb_copy(uint8_t *dst, const uint8_t *src, unsigned n)
+{
+#if defined(__aarch64__)
+	for (; n >= 64; n -= 64) {
+		__asm__ volatile(
+			"ldp x2, x3, [%1], #16\n\tldp x4, x5, [%1], #16\n\t"
+			"ldp x6, x7, [%1], #16\n\tldp x8, x9, [%1], #16\n\t"
+			"stp x2, x3, [%0], #16\n\tstp x4, x5, [%0], #16\n\t"
+			"stp x6, x7, [%0], #16\n\tstp x8, x9, [%0], #16"
+			: "+r"(dst), "+r"(src) : : "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "memory");
+	}
+#else
+	memcpy(dst, src, n);
+#endif
+}
+
+/* 1:1 copy of the lines this renderer owns (1280 bytes per line, RGB565). */
+static void copy_bands_1to1(const uint16_t *src, uint8_t *dst, unsigned pitch,
                             unsigned index, unsigned count)
 {
 	for (unsigned y0 = index * BAND; y0 < H; y0 += BAND * count) {
 		for (unsigned y = y0; y < y0 + BAND && y < H; y++) {
-			memcpy(dst + (size_t)y * pitch, src + (size_t)y * W * 4, W * 4);
+			fb_copy(dst + (size_t)y * pitch, (const uint8_t *)(src + (size_t)y * W), W * 2);
 		}
 	}
+}
+
+/* time spent waiting, for the clock governor (taken and cleared by core 0) */
+static uint32_t g_idle_us[2];
+
+uint32_t render_core_take_idle(unsigned index)
+{
+	return __atomic_exchange_n(&g_idle_us[index & 1], 0, __ATOMIC_RELAXED);
+}
+
+static void add_idle(unsigned index, uint64_t us)
+{
+	__atomic_fetch_add(&g_idle_us[index & 1], (uint32_t)us, __ATOMIC_RELAXED);
 }
 
 void render_core_run(unsigned index, unsigned count)
@@ -49,16 +80,26 @@ void render_core_run(unsigned index, unsigned count)
 
 	for (;;) {
 		if (!vj_pop(&cons, &ev)) {
-			x16_wait(&idle);       /* nothing to replay: sleep instead of spinning */
-			continue;
+			uint64_t t0 = plat_micros();
+			do {
+				x16_wait(&idle);   /* nothing to replay: sleep instead of spinning */
+				uint64_t t = plat_micros();
+				if (t - t0 > 2000) {   /* long wait (menu open): report it as it goes */
+					add_idle(index, t - t0);
+					t0 = t;
+				}
+			} while (!vj_pop(&cons, &ev));
+			add_idle(index, plat_micros() - t0);
+			idle = 0;
 		}
-		idle = 0;
 		switch (VJ_TYPE(ev.w)) {
 		case VJ_STEP:
 			if (v->step((float)mhz, (float)ev.x, false)) {
 				if (v->frame_was_rendered()) {
 					unsigned pitch = 0;
+					uint64_t t0 = plat_micros();
 					uint8_t *dst = plat_frame_acquire(seq, &pitch);
+					add_idle(index, plat_micros() - t0);
 					if (dst) {
 						copy_bands_1to1(v->framebuffer(), dst, pitch, index, count);
 					}

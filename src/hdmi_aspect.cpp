@@ -24,9 +24,15 @@
 #include <circle/timer.h>
 #include <circle/types.h>
 
+#if defined(RASPPI) && RASPPI == 4          /* HDMI0 of the BCM2711: other offsets, packet RAM apart */
+#define RAM_PACKET_CONFIG  (ARM_HDMI_BASE + 0x0BC)
+#define RAM_PACKET_STATUS  (ARM_HDMI_BASE + 0x0C4)
+#define RAM_PACKET_START   ARM_RAM_BASE
+#else
 #define RAM_PACKET_CONFIG  (ARM_HDMI_BASE + 0x0A0)
 #define RAM_PACKET_STATUS  (ARM_HDMI_BASE + 0x0A4)
 #define RAM_PACKET_START   (ARM_HDMI_BASE + 0x400)
+#endif
 #define PACKET_STRIDE      0x24
 #define PACKET_RAM_ON      (1u << 16)
 #define AVI_PACKET         2u                 /* InfoFrame type 0x82 - 0x80 */
@@ -44,6 +50,16 @@ static bool WaitStatus(u32 mask, bool set)
 
 int HdmiAspectApply(unsigned wide)
 {
+#if defined(RASPPI) && RASPPI == 4
+	/* 4:3 is what the firmware sends by itself for this mode. Do not touch the block
+	 * until 16:9 is asked for: with the monitor on the other connector (HDMI1) this
+	 * one can be without a clock, and reading it would hang the Pi. */
+	static bool s_bTouched = false;
+	if (!wide && !s_bTouched) {
+		return 1;
+	}
+	s_bTouched = true;
+#endif
 	const uintptr slot = RAM_PACKET_START + PACKET_STRIDE * AVI_PACKET;
 	const u32 bit = 1u << AVI_PACKET;
 

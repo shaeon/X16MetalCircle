@@ -26,6 +26,7 @@ size_t plat_reserve_big(size_t bytes);
 #define CFG_DIR   "SD:/x16"
 #define CFG_FILE  "SD:/x16/x16.cfg"
 #define ROM_FILE  "SD:/x16/rom.bin"
+#define LOG_FILE  "SD:/x16/temp.csv"
 #define ROM_SIZE  (512 * 1024)
 
 extern "C" {
@@ -54,12 +55,16 @@ CKernel::CKernel(void)
 	m_USB(&mInterrupt, &m_Timer, TRUE),
 	m_EMMC(&mInterrupt, &m_Timer, &mActLED),
 	m_Console(&mNullDevice, &m_Serial),
-	m_Throttle(CPUSpeedMaximum),
+	m_Throttle(CPUSpeedLow),              /* the governor raises it when needed */
 	m_pDisplay(0),
-	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0), m_pRom(0), m_nRomSize(0)
+	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
+	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0),
+	m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
 	SettingsDefaults(&m_Settings);
+	m_nLoad[0] = m_nLoad[1] = m_nLoad[2] = 0;
+	m_LogText[0] = 0;
 }
 
 void CKernel::Fatal(const char *msg)
@@ -110,6 +115,98 @@ bool CKernel::Initialize(void)
 	f_mkdir(CFG_DIR);
 	SettingsLoad(&m_Settings, CFG_FILE);
 	return true;
+}
+
+/* ---- clock and heat ---------------------------------------------------------- */
+
+void CKernel::SetClock(unsigned nMHz)
+{
+	CBcmPropertyTags Tags;
+	TPropertyTagSetClockRate Tag;
+	Tag.nClockId = CLOCK_ID_ARM;
+	Tag.nRate = nMHz * 1000000;
+	Tag.nSkipSettingTurbo = 0;
+	Tags.GetTag(PROPTAG_SET_CLOCK_RATE, &Tag, sizeof Tag, 12);
+	m_nMHz = m_Throttle.GetClockRate() / 1000000;
+}
+
+/* called on core 0 a hundred times per second (nTicks: 1/100 s) */
+void CKernel::ClockAndHeat(unsigned nTicks)
+{
+	unsigned nElapsed = nTicks - m_nTickLoad;
+	if (nElapsed >= 20) {                                   /* every 200 ms: load and clock */
+		m_nTickLoad = nTicks;
+		uint32_t us, frames, late;
+		machine_take_work(&us, &frames, &late);
+		uint32_t idle[2] = { render_core_take_idle(0), render_core_take_idle(1) };
+		if (!machine_is_paused()) {                         /* menu open: keep the last figures */
+			bool warp = machine_warping();
+			if (frames) {
+				m_nLoad[0] = us / frames * 100 / 16800;
+			}
+			for (unsigned i = 0; i < 2; i++) {
+				unsigned pct = idle[i] / (nElapsed * 100);  /* % of the interval */
+				m_nLoad[i + 1] = pct >= 100 ? 0 : 100 - pct;
+			}
+			m_nLate += late;
+			unsigned load = m_nLoad[0];
+			for (unsigned i = 1; i < 3; i++) {
+				if (m_nLoad[i] > load) load = m_nLoad[i];
+			}
+			unsigned before = m_Governor.cur;
+			unsigned f = governor_update(&m_Governor, m_Settings.clock_mode, load, late, warp);
+			if (f != before) {
+				SetClock(f);
+			}
+		}
+	}
+	if (nTicks - m_nTickTherm >= 200) {                     /* every 2 s: temperature */
+		m_nTickTherm = nTicks;
+		m_nTemp = m_Throttle.GetTemperature();
+		if (m_nTemp) {
+			unsigned cap = m_Governor.cap;
+			governor_temperature(&m_Governor, m_nTemp, m_Settings.therm_limit);
+			if (m_Governor.cap != cap) {
+				m_Logger.Write("x16metal", LogNotice, "SoC at %u C: clock limit %u MHz", m_nTemp, m_Governor.cap);
+			}
+		}
+		m_pMenu->SetThermalInfo(m_nTemp, m_nMHz, m_Governor.cap < m_Governor.max, m_nLoad);
+	}
+	if (m_Settings.therm_log && nTicks - m_nTickLog >= 1000) {  /* every 10 s: a line of the log */
+		m_nTickLog = nTicks;
+		LogHeat(nTicks / 100);
+	}
+}
+
+/* SD:/x16/temp.csv: written once a minute, so that the card is hardly touched */
+void CKernel::LogHeat(unsigned nSeconds)
+{
+	CBcmPropertyTags Tags;
+	TPropertyTagSimple Throttled;
+	Throttled.nValue = 0xFFFF;
+	if (!Tags.GetTag(PROPTAG_GET_THROTTLED, &Throttled, sizeof Throttled, 4)) {
+		Throttled.nValue = 0;
+	}
+	size_t n = strlen(m_LogText);
+	snprintf(m_LogText + n, sizeof m_LogText - n, "%u;%u;%u;%u;%u;%u;%u;%u;%s;%s;0x%X\n",
+	         nSeconds, m_nTemp, m_nMHz, m_nLoad[0], m_nLoad[1], m_nLoad[2], m_nLate, m_pDisplay->Completed(),
+	         machine_is_paused() ? "menu" : machine_warping() ? "warp" : "run",
+	         m_Settings.clock_mode == GOV_AUTO ? "auto" : m_Settings.clock_mode == GOV_MIN ? "min" : "max",
+	         (unsigned) Throttled.nValue);
+	m_nLate = 0;
+	if (++m_nLogRows < 6) {
+		return;
+	}
+	m_nLogRows = 0;
+	FIL File;
+	UINT nWritten;
+	if (f_open(&File, LOG_FILE, FA_WRITE | FA_OPEN_APPEND) == FR_OK) {
+		if (f_size(&File) < 1024 * 1024) {
+			f_write(&File, m_LogText, strlen(m_LogText), &nWritten);
+		}
+		f_close(&File);
+	}
+	m_LogText[0] = 0;
 }
 
 CStdlibApp::TShutdownMode CKernel::Run(void)
@@ -173,12 +270,15 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	m_Logger.Write("x16metal", LogNotice, "idle mode: %s", x16_wfe_ok ? "WFE sleep" : "spin");
 
 	/* the X16 is running now; bring up USB and sound without delaying it */
+#if !defined(X16_QEMU) || RASPPI != 4                     /* QEMU has no USB in its Pi 4 */
 	if (!m_USB.Initialize()) {
 		m_Logger.Write("x16metal", LogWarning, "USB init failed");
 	}
+#endif
 	m_pInput = new CX16Input(&m_USB);
 	m_pMenu = new CX16Menu(d, m_pInput, &m_Settings, CFG_FILE);
 
+#ifndef X16_QEMU                                         /* QEMU emulates neither PWM nor HDMI sound */
 	bool pwm = !m_Settings.hdmi_audio;
 	if (m_Settings.hdmi_audio) {
 		m_pHDMI = new CX16HDMISound(&mInterrupt);
@@ -193,37 +293,40 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		m_pPWM = new CX16PWMSound(&mInterrupt, X16_PWM_RATE);
 		m_pPWM->Start();
 	}
+#endif
 
-	bool throttled = false;
-	unsigned tickAspect = CTimer::Get()->GetTicks(), tickTherm = tickAspect;
+	governor_init(&m_Governor, m_Throttle.GetMinClockRate() / 1000000, m_Throttle.GetMaxClockRate() / 1000000);
+	SetClock(m_Governor.cur);
+	m_nTemp = m_Throttle.GetTemperature();
+	m_Logger.Write("x16metal", LogNotice, "ARM clock %u-%u MHz, now %u MHz, SoC at %u C",
+	               m_Governor.min, m_Governor.max, m_nMHz, m_nTemp);
+	snprintf(m_LogText, sizeof m_LogText,
+	         "# x16metal " X16METAL_VERSION ", Pi %u, clock %u-%u MHz, limit %u C\n"
+	         "seconds;temp C;MHz;machine %%;render0 %%;render1 %%;late frames;frames drawn;state;clock mode;throttled\n",
+	         (unsigned) RASPPI, m_Governor.min, m_Governor.max, m_Settings.therm_limit);
+
+	unsigned tickPoll = CTimer::Get()->GetTicks(), tickAspect = tickPoll;
+	m_nTickLoad = m_nTickTherm = m_nTickLog = tickPoll;
 	for (;;) {
 		bool did = machine_service_io();
+		d->Poll();                                           /* show finished frames at once */
 		unsigned now = CTimer::Get()->GetTicks();            /* 100 ticks per second */
+		if (now == tickPoll) {                               /* the rest, 100 times per second is plenty */
+			if (!did) {
+				if (x16_wfe_ok) {
+					asm volatile("wfe");     /* interrupts, the event stream or SEV wake us */
+				} else {
+					CTimer::SimpleusDelay(200);
+				}
+			}
+			continue;
+		}
+		tickPoll = now;
 		if (now - tickAspect >= 100) {                       /* once a second: keep the aspect bits in the InfoFrame */
 			tickAspect = now;
 			HdmiAspectApply(m_Settings.video_mode);
 		}
-		if (now - tickTherm >= 200) {                        /* every 2 s: temperature guard */
-			tickTherm = now;
-			unsigned lim = m_Settings.therm_limit;
-			unsigned t = m_Throttle.GetTemperature();
-			if (!lim && throttled) {
-				m_Throttle.SetSpeed(CPUSpeedMaximum, FALSE);
-				throttled = false;
-			} else if (lim && t) {
-				if (!throttled && t >= lim) {
-					m_Throttle.SetSpeed(CPUSpeedLow, FALSE);
-					throttled = true;
-					m_Logger.Write("x16metal", LogWarning, "SoC at %u C: CPU slowed down", t);
-				} else if (throttled && t + 5 <= lim) {
-					m_Throttle.SetSpeed(CPUSpeedMaximum, FALSE);
-					throttled = false;
-					m_Logger.Write("x16metal", LogNotice, "SoC at %u C: full speed again", t);
-				}
-			}
-			m_pMenu->SetThermalInfo(t, m_Throttle.GetClockRate() / 1000000, throttled);
-		}
-		d->Poll();
+		ClockAndHeat(now);
 		m_pInput->Poll();
 		if (m_pInput->MenuToggleRequested()) {
 			if (m_pMenu->IsOpen()) {
@@ -234,13 +337,6 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		}
 		if (m_pMenu->Step()) {
 			return ShutdownReboot;
-		}
-		if (!did) {
-			if (x16_wfe_ok) {
-				asm volatile("wfe");     /* interrupts, the event stream or SEV wake us */
-			} else {
-				CTimer::SimpleusDelay(200);
-			}
 		}
 	}
 }

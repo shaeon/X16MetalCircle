@@ -30,7 +30,7 @@ static const char *MAIN_ITEMS[] = {
 };
 enum { M_RESUME, M_IMG, M_PRG, M_EJECT, M_RESET, M_SETTINGS, M_REBOOT, M_COUNT };
 
-enum { S_FAST, S_RUN, S_AUDIO, S_VIDEO, S_RAM, S_KEYMAP, S_CACHE, S_THERM, S_REBOOT, S_BACK, S_COUNT };
+enum { S_FAST, S_RUN, S_AUDIO, S_VIDEO, S_RAM, S_KEYMAP, S_CACHE, S_CLOCK, S_THERM, S_LOG, S_REBOOT, S_BACK, S_COUNT };
 
 CX16Menu::CX16Menu(CX16Display *d, CX16Input *i, TSettings *s, const char *cfg)
 :	m_pDisplay(d), m_pInput(i), m_pSet(s), m_pCfg(cfg),
@@ -38,6 +38,7 @@ CX16Menu::CX16Menu(CX16Display *d, CX16Input *i, TSettings *s, const char *cfg)
 	m_Browse(BrowseImage), m_pEntries(0), m_nEntries(0)
 {
 	m_Status[0] = 0;
+	m_nLoad[0] = m_nLoad[1] = m_nLoad[2] = 0;
 	m_Dir[0] = 0;
 }
 
@@ -45,6 +46,7 @@ void CX16Menu::Open(void)
 {
 	machine_request_pause(true);
 	while (!machine_is_paused()) {          /* the machine acknowledges at a frame boundary */
+		machine_service_io();               /* it may be waiting for data from the SD card */
 		m_pDisplay->Poll();                 /* keep frames flowing so the renderers cannot block it */
 		asm volatile("yield");
 	}
@@ -223,6 +225,8 @@ void CX16Menu::Activate(void)
 		case S_RAM: m_pSet->ram_banks = m_pSet->ram_banks >= 256 ? 64 : m_pSet->ram_banks * 2; m_bPending = TRUE; break;
 		case S_KEYMAP: m_pSet->keymap = (m_pSet->keymap + 1) % 28; m_bPending = TRUE; break;
 		case S_CACHE: m_pSet->cache_mb = m_pSet->cache_mb >= 512 ? 64 : m_pSet->cache_mb * 2; m_bPending = TRUE; break;
+		case S_CLOCK: m_pSet->clock_mode = (m_pSet->clock_mode + 1) % 3; break;
+		case S_LOG: m_pSet->therm_log = !m_pSet->therm_log; break;
 		case S_THERM:
 			m_pSet->therm_limit = m_pSet->therm_limit == 0 ? 65 : m_pSet->therm_limit >= 80 ? 0 : m_pSet->therm_limit + 5;
 			break;
@@ -239,11 +243,12 @@ void CX16Menu::Activate(void)
 	}
 }
 
-void CX16Menu::SetThermalInfo(unsigned tempC, unsigned mhz, bool throttled)
+void CX16Menu::SetThermalInfo(unsigned tempC, unsigned mhz, bool throttled, const unsigned load[3])
 {
 	m_nTemp = tempC;
 	m_nMhz = mhz;
 	m_bThrottled = throttled;
+	for (int i = 0; i < 3; i++) m_nLoad[i] = load[i];
 }
 
 boolean CX16Menu::Step(void)
@@ -320,7 +325,8 @@ void CX16Menu::DrawMain(void)
 	         machine_has_renderers() ? "on" : "OFF", (unsigned long long) machine_journal_stalls(), machine_pc());
 	m_pDisplay->Text(16, 336, line, C_DIM, C_BG);
 	if (m_nTemp) {
-		snprintf(line, sizeof line, "SoC %u C   ARM clock %u MHz%s", m_nTemp, m_nMhz, m_bThrottled ? "   (slowed down: too hot)" : "");
+		snprintf(line, sizeof line, "SoC %u C   ARM clock %u MHz   Load: machine %u%%, video %u%% %u%%%s", m_nTemp, m_nMhz,
+		         m_nLoad[0], m_nLoad[1], m_nLoad[2], m_bThrottled ? "   HOT" : "");
 		m_pDisplay->Text(16, 352, line, C_DIM, C_BG);
 	}
 	m_pDisplay->Text(16, 380, "Up/Down: move   Enter: select   Esc: back   F12: close menu", C_DIM, C_BG);
@@ -364,6 +370,8 @@ void CX16Menu::DrawSettings(void)
 	snprintf(v[S_CACHE], 80, "Disk RAM cache (after reboot):       %u MB", m_pSet->cache_mb);
 	if (m_pSet->therm_limit) snprintf(v[S_THERM], 80, "Temperature limit (CPU slows down):    %u C", m_pSet->therm_limit);
 	else snprintf(v[S_THERM], 80, "Temperature limit (CPU slows down):    off");
+	snprintf(v[S_CLOCK], 80, "ARM clock:                           %s", m_pSet->clock_mode == 0 ? "automatic" : m_pSet->clock_mode == 1 ? "minimum" : "maximum");
+	snprintf(v[S_LOG], 80, "Temperature log (x16/temp.csv):      %s", m_pSet->therm_log ? "ON" : "off");
 	snprintf(v[S_REBOOT], 80, m_bPending ? ">> REBOOT NOW to apply the changes <<" : "Reboot Pi now");
 	snprintf(v[S_BACK], 80, "Back");
 	for (int i = 0; i < S_COUNT; i++) {

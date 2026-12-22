@@ -1,13 +1,16 @@
 #!/bin/bash
 #
-# build.sh - builds x16metal (kernel8.img) for the Raspberry Pi 3 / Zero 2 W and
-# assembles an SD card folder (./sdcard) with the firmware files.
+# build.sh - builds x16metal for the Raspberry Pi 3 / Zero 2 W (kernel8.img) and
+# the Raspberry Pi 4 / 400 (kernel8-rpi4.img), and assembles an SD card folder
+# (./sdcard) with the firmware files. One card works in both.
 #
-# Needs: Arm GNU Toolchain "aarch64-none-elf" in PATH (13.x - 15.x), git, make,
-#        python3 or sh (for the replica object copy), and network access once.
+# Needs: a GCC for "aarch64-none-elf" in PATH (13.x - 15.x), git, make, and
+#        network access once.
 #
-# Usage: ./build.sh            incremental
+# Usage: ./build.sh            both, incremental
+#        ./build.sh 4          only the Pi 4 (or 3)
 #        CLEAN=1 ./build.sh    from scratch
+#        QEMU=1 ./build.sh     kernels without sound for QEMU, in ./qemu
 #
 # Put the X16 ROM next to the build as roms/rom.bin to embed it, or copy it to
 # x16/rom.bin on the SD card (it is looked up there first).
@@ -18,60 +21,64 @@ WORK="${WORK:-$ROOT/build}"
 PREFIX="${PREFIX:-aarch64-none-elf-}"
 JOBS="${JOBS:-$(nproc)}"
 CSTDLIB_TAG="${CSTDLIB_TAG:-v21}"             # circle-stdlib v21 = Circle Step51.1.1
+FIRMWARE=0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68   # the firmware that Circle Step51 was tested with
 KERNEL_MB=8                                   # code+data+bss reserve (disk cache is heap)
+TARGETS="${*:-3 4}"
 
-command -v "${PREFIX}gcc" >/dev/null || { echo "Missing ${PREFIX}gcc (Arm GNU Toolchain, aarch64-none-elf) in PATH"; exit 1; }
+command -v "${PREFIX}gcc" >/dev/null || { echo "Missing ${PREFIX}gcc in PATH"; exit 1; }
+[ "$CLEAN" = 1 ] && rm -rf "$WORK"/r[34] "$WORK"/x16-r[34]
+mkdir -p "$WORK"; WORK="$(cd "$WORK" && pwd)"
 
-mkdir -p "$WORK"
 SRC="$WORK/circle-stdlib"
-if [ ! -d "$SRC" ]; then
-	git clone --depth 1 -b "$CSTDLIB_TAG" https://github.com/smuehlst/circle-stdlib.git "$SRC"
-fi
+[ -d "$SRC" ] || git clone --depth 1 -b "$CSTDLIB_TAG" https://github.com/smuehlst/circle-stdlib.git "$SRC"
 [ -f "$SRC/libs/circle/Rules.mk" ] && [ -f "$SRC/libs/circle-newlib/configure" ] ||
 	git -C "$SRC" submodule update --init --depth 1 libs/circle libs/circle-newlib
-
-C="$SRC/libs/circle"
 # FatFs fast seek: random access into multi-GB images without walking the FAT chain
-grep -q "define FF_USE_FASTSEEK.1" "$C/addon/fatfs/ffconf.h" ||
-	sed -i 's/#define FF_USE_FASTSEEK\t0/#define FF_USE_FASTSEEK\t1/' "$C/addon/fatfs/ffconf.h"
+sed -i 's/#define FF_USE_FASTSEEK\t0/#define FF_USE_FASTSEEK\t1/' "$SRC/libs/circle/addon/fatfs/ffconf.h"
 
-[ "$CLEAN" = 1 ] && { rm -f "$SRC/Config.mk"; }
-if [ ! -f "$C/lib/libcircle.a" ] || [ ! -f "$SRC/install/aarch64-none-circle/lib/libc.a" ]; then
-	# multi-core + USB FIQ (Pi 3); heap buckets so freed big blocks are reused
-	( cd "$SRC" && ./configure -r 3 -p "$PREFIX" --kernel-max-size "$KERNEL_MB" \
-		-o ARM_ALLOW_MULTI_CORE -o USE_USB_FIQ \
-		-o HEAP_BLOCK_BUCKET_SIZES=0x40,0x400,0x1000,0x4000,0x10000,0x40000,0x80000,0x100000,0x200000,0x400000,0x800000,0x1000000,0x2000000 )
-	echo "Building newlib (a few minutes)..."
-	make -C "$SRC" newlib MAKEINFO=true -j"$JOBS" > "$WORK/newlib.log" 2>&1 || { tail -40 "$WORK/newlib.log"; exit 1; }
-fi
-# Circle libraries (what circle-stdlib's "circle" target does, minus the WiFi stack we do not use)
-if [ ! -f "$C/addon/qemu/libqemusupport.a" ] || [ ! -f "$C/lib/sound/libsound.a" ]; then
-	HDRS=$(make -s -C "$SRC" -f Makefile -f - print-hdrs <<'EOT'
-print-hdrs:
-	@echo $(CIRCLE_NEWLIB_HEADERS)
-EOT
-)
-	( cd "$C" && EXTRAINCLUDE="$HDRS" ./makeall --nosample )
-	for D in addon/SDCard addon/fatfs addon/qemu lib/sound; do
-		make -C "$C/$D" EXTRAINCLUDE="$HDRS" -j"$JOBS"
-	done
-fi
+OUT="$ROOT/sdcard"; mkdir -p "$OUT/x16"
 
-[ "$CLEAN" = 1 ] && make -C "$ROOT" CIRCLESTDLIB="$SRC" clean || true
-make -C "$ROOT" CIRCLESTDLIB="$SRC" -j"$JOBS"
+for R in $TARGETS; do
+	case "$R" in 3) KERNEL=kernel8.img;; 4) KERNEL=kernel8-rpi4.img;; *) echo "Unknown target $R (3 or 4)"; exit 1;; esac
+	S="$WORK/r$R"; C="$S/libs/circle"
+	if [ ! -f "$S/.done" ]; then
+		rm -rf "$S"; cp -a "$SRC" "$S"
+		# multi-core; heap buckets so freed big blocks are reused; USB FIQ on the Pi 3 only
+		OPT="-o ARM_ALLOW_MULTI_CORE -o HEAP_BLOCK_BUCKET_SIZES=0x40,0x400,0x1000,0x4000,0x10000,0x40000,0x80000,0x100000,0x200000,0x400000,0x800000,0x1000000,0x2000000"
+		[ "$R" = 3 ] && OPT="$OPT -o USE_USB_FIQ"
+		echo "Pi $R: building newlib and Circle (a few minutes)..."
+		( cd "$S" && ./configure -r "$R" -p "$PREFIX" --kernel-max-size "$KERNEL_MB" $OPT ) > "$S/configure.log" 2>&1
+		make -C "$S" newlib MAKEINFO=true > "$S/newlib.log" 2>&1 || { tail -40 "$S/newlib.log"; exit 1; }
+		HDRS=$(cd "$S" && printf 'include Makefile\nprint-hdrs:\n\t@echo $(CIRCLE_NEWLIB_HEADERS)\n' | make -s -f - print-hdrs)
+		for D in lib lib/usb lib/input lib/fs lib/sound lib/sched lib/net addon/SDCard addon/fatfs addon/qemu; do
+			make -C "$C/$D" EXTRAINCLUDE="$HDRS" -j"$JOBS" >> "$S/circle.log" 2>&1 || { tail -40 "$S/circle.log"; exit 1; }
+		done
+		touch "$S/.done"
+	fi
+	# each model has its own objects
+	B="$WORK/x16-r$R"; [ "$QEMU" = 1 ] && B="$B-qemu"; mkdir -p "$B"
+	for D in Makefile src x16core shim tools roms; do [ -e "$ROOT/$D" ] && cp -au "$ROOT/$D" "$B/"; done
+	[ "$QEMU" = 1 ] && ! grep -q X16_QEMU "$B/Makefile" && echo "DEFINE += -DX16_QEMU" >> "$B/Makefile"
+	make -C "$B" CIRCLESTDLIB="$S" -j"$JOBS"
+	if [ "$QEMU" = 1 ]; then mkdir -p "$ROOT/qemu"; cp "$B/$KERNEL" "$ROOT/qemu/"; else cp "$B/$KERNEL" "$OUT/"; fi
+done
+[ "$QEMU" = 1 ] && exit 0
+
+# ARM stub of the Pi 4 (interrupt controller set-up)
+if [[ " $TARGETS " == *" 4 "* ]]; then
+	make -C "$WORK/r4/libs/circle/boot" armstub64 > "$WORK/armstub.log" 2>&1 || { cat "$WORK/armstub.log"; exit 1; }
+	cp "$WORK/r4/libs/circle/boot/armstub8-rpi4.bin" "$OUT/"
+fi
 
 # SD card contents
-OUT="$ROOT/sdcard"; mkdir -p "$OUT/x16"
-cp "$ROOT/kernel8.img" "$OUT/"
 cp "$ROOT/boot/config.txt" "$ROOT/boot/cmdline.txt" "$OUT/"
-FW="$WORK/firmware"
-if [ ! -f "$FW/bootcode.bin" ]; then
-	mkdir -p "$FW"
-	for f in bootcode.bin start.elf fixup.dat; do
-		curl -fsSL -o "$FW/$f" "https://github.com/raspberrypi/firmware/raw/master/boot/$f" || echo "download $f manually"
-	done
-fi
-cp "$FW"/bootcode.bin "$FW"/start.elf "$FW"/fixup.dat "$OUT/" 2>/dev/null || true
+FW="$WORK/firmware"; mkdir -p "$FW"
+for f in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat LICENCE.broadcom \
+         bcm2711-rpi-4-b.dtb bcm2711-rpi-400.dtb bcm2711-rpi-cm4.dtb; do
+	[ -s "$FW/$f" ] || curl -fsSL -o "$FW/$f" "https://github.com/raspberrypi/firmware/raw/$FIRMWARE/boot/$f" ||
+		{ rm -f "$FW/$f"; echo "WARNING: download $f by hand into $FW"; continue; }
+	cp "$FW/$f" "$OUT/"
+done
 [ -f "$ROOT/roms/rom.bin" ] && cp "$ROOT/roms/rom.bin" "$OUT/x16/"
 echo
 echo "Done: copy the contents of $OUT to a FAT32 SD card."

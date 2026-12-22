@@ -53,7 +53,7 @@ void plat_free_big(void *p) { free(p); }
 #define NPAGES 64
 #define PG_W 640
 #define PG_H 480
-uint8_t host_pages[NPAGES][PG_W * PG_H * 4];
+uint8_t host_pages[NPAGES][PG_W * PG_H * 2];
 atomic_uint host_released[4];
 atomic_uint host_slot_done[NPAGES];
 unsigned host_num_renderers = 1;
@@ -71,7 +71,7 @@ static uint32_t crc32_buf(const uint8_t *p, size_t n)
 }
 uint8_t *plat_frame_acquire(unsigned seq, unsigned *pitch)
 {
-	*pitch = PG_W * 4;
+	*pitch = PG_W * 2;
 	return host_pages[seq % NPAGES];
 }
 void plat_frame_release(unsigned idx, unsigned seq)

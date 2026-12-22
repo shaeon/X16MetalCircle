@@ -14,6 +14,8 @@ struct TSettings {
 	unsigned keymap;        /* KERNAL keymap number                           */
 	unsigned cache_mb;      /* disk image RAM cache budget                    */
 	unsigned therm_limit;   /* SoC temperature (C) above which the CPU slows down; 0 = off */
+	unsigned clock_mode;    /* ARM clock: 0 = automatic, 1 = minimum, 2 = maximum */
+	bool     therm_log;     /* temperature, clock and load to SD:/x16/temp.csv */
 };
 
 void SettingsDefaults(TSettings *s);

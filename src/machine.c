@@ -168,6 +168,7 @@ static bool prg_done = true;
 void machine_request_disk(const char *path)
 {
 	while (__atomic_load_n(&g_disk_state, __ATOMIC_ACQUIRE) != D_IDLE) {
+		machine_service_io();             /* a request under way needs core 0 (us) to finish */
 		plat_relax();
 	}
 	strncpy(g_disk_req_path, path ? path : "", sizeof(g_disk_req_path) - 1);
@@ -366,6 +367,7 @@ void machine_paste(char *s, bool handle_free)
 void machine_toggle_warp(void) { g_user_warp = !g_user_warp; }
 
 static uint32_t g_old_ticks, g_pending_irq_check;
+static uint16_t g_prompt_irq;      /* IRQ vector ($0314) when BASIC first asked for input */
 
 static void machine_reset_all(void)
 {
@@ -373,6 +375,7 @@ static void machine_reset_all(void)
 		MHZ = (uint8_t)g_mhz_req;
 		g_mhz_req = 0;
 	}
+	g_prompt_irq = 0;
 	machine_reset();
 	g_old_ticks = clockticks6502;
 }
@@ -439,6 +442,7 @@ static void drain_input(void)
 {
 	uint32_t t = g_in_tail, h = __atomic_load_n(&g_in_head, __ATOMIC_ACQUIRE);
 	static uint8_t buttons;
+	bool mouse = false;
 	while (t != h) {
 		in_ev_t e = g_in[t % IN_N];
 		t++;
@@ -447,6 +451,7 @@ static void drain_input(void)
 			handle_keyboard(e.a != 0, 0, (SDL_Scancode)(uint16_t)e.x);
 			break;
 		case 2: {
+			mouse = true;
 			if (e.x || e.y) {
 				mouse_move(e.x, e.y);
 			}
@@ -466,23 +471,46 @@ static void drain_input(void)
 			break;
 		case 4:
 			mouse_set_wheel((int8_t)e.x);
+			mouse = true;
 			break;
 		}
 	}
 	__atomic_store_n(&g_in_tail, t, __ATOMIC_RELEASE);
+	if (mouse) {
+		mouse_send_state();   /* one packet per frame, as upstream: without it the SMC never sees the mouse */
+	}
 }
 
 static uint64_t g_deadline;
 static volatile unsigned g_load_pct;
 static uint64_t g_load_t0, g_load_wait;
+/* for the clock governor: work done since core 0 last asked */
+static uint64_t g_work_t0;
+static uint32_t g_work_us, g_work_frames, g_work_late;
+void machine_take_work(uint32_t *us, uint32_t *frames, uint32_t *late)
+{
+	*frames = __atomic_exchange_n(&g_work_frames, 0, __ATOMIC_ACQUIRE);
+	*us = __atomic_exchange_n(&g_work_us, 0, __ATOMIC_RELAXED);
+	*late = __atomic_exchange_n(&g_work_late, 0, __ATOMIC_RELAXED);
+}
 unsigned machine_load_pct(void) { return g_load_pct; }
 #define FRAME_US 16800u   /* 800*525 pixel clocks at 25 MHz */
 
 static void pace_reset(void) { g_deadline = plat_micros(); }
 
+/* Automatic warp is for LOAD at the BASIC prompt. A program that is already running
+ * its own show (own IRQ handler, or sound) must keep its speed when it reads the disk:
+ * in warp the picture freezes and the music races. */
+static inline uint16_t irq_vector(void) { return (uint16_t)(RAM[0x0314] | RAM[0x0315] << 8); }
+
+static bool warp_allowed(void)
+{
+	return g_prompt_irq && irq_vector() == g_prompt_irq && audio_is_quiet();
+}
+
 static void update_warp(void)
 {
-	bool auto_w = g_fast_load && activity_led;
+	bool auto_w = g_fast_load && activity_led && warp_allowed();
 	bool want = g_user_warp || auto_w;
 	g_auto_warp = auto_w;
 	g_activity = activity_led != 0;
@@ -499,6 +527,20 @@ static void update_warp(void)
 static bool frame_boundary(void)
 {
 	g_frames++;
+	if (g_have_renderers) {
+		vj_flush_step(&g_prod);
+		vj_publish(&g_prod);
+	}
+	if (!warp_mode) {
+		uint64_t now = plat_micros();
+		if (g_work_t0 && now - g_work_t0 < 1000000) {
+			__atomic_fetch_add(&g_work_us, (uint32_t)(now - g_work_t0), __ATOMIC_RELAXED);
+			if (now > g_deadline + FRAME_US + 4000) {
+				__atomic_fetch_add(&g_work_late, 1, __ATOMIC_RELAXED);
+			}
+			__atomic_fetch_add(&g_work_frames, 1, __ATOMIC_RELEASE);
+		}
+	}
 	update_warp();
 	drain_input();
 	apply_disk_requests();
@@ -559,6 +601,7 @@ static bool frame_boundary(void)
 	} else {
 		pace_reset();
 	}
+	g_work_t0 = plat_micros();
 	return !g_quit;
 }
 
@@ -617,7 +660,14 @@ void machine_run(void)
 		}
 
 		instruction_counter += waiting ^ 0x1;
-		step6502();
+		if (waiting && !g_irq_line) {
+			/* WAI: nothing can happen before the next device step, so go
+			 * straight to the end of the batch instead of clock by clock */
+			uint32_t d = clockticks6502 - g_old_ticks;
+			clockticks6502 += d < BATCH_MAX ? BATCH_MAX - d : 1;
+		} else {
+			step6502();
+		}
 
 		if (clockticks6502 - g_old_ticks >= BATCH_MAX) {
 			machine_sync_devices();
@@ -648,6 +698,9 @@ void machine_run(void)
 				kernal_mouse_enabled = !!regs.a;
 			}
 			if (regs.pc == 0xffcf) {
+				if (!g_prompt_irq) {
+					g_prompt_irq = irq_vector();
+				}
 				if (prg_file && !prg_done) {
 					int loadlen;
 					if (prg_override_start >= 0) {

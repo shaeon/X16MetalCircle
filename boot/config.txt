@@ -1,19 +1,18 @@
-# x16metal - Raspberry Pi firmware configuration (Pi 3 / Zero 2 W, 64-bit)
+# x16metal - Raspberry Pi firmware configuration (64-bit)
+# Pi 3 / 3B+ / Zero 2 W: kernel8.img      Pi 4 / 400 / CM4: kernel8-rpi4.img
 arm_64bit=1
-kernel=kernel8.img
+kernel_address=0x80000
 
 # fastest possible start: no rainbow splash, no boot delay
 disable_splash=1
 boot_delay=0
-initial_turbo=60
-# The emulator sets the maximum ARM clock itself (and slows it down when the SoC gets too hot,
-# see Settings -> Temperature limit). Do not set force_turbo=1, it would defeat that.
-# optional overclock (Pi 3B+ is fine with 1400; use the lower values on a plain 3B)
-#arm_freq=1300
-#over_voltage=2
 
-# the emulator needs very little GPU memory (640x480x32, 4 pages = 5 MB); the rest is RAM for the disk cache
-gpu_mem=16
+# The emulator picks the ARM clock itself, as low as the program allows (Settings -> ARM clock,
+# Temperature limit). Do not set force_turbo=1 or initial_turbo: they would keep it at the maximum.
+initial_turbo=0
+
+# The rest of the RAM is for the disk cache. (Not 16: the firmware would want its cut-down files.)
+gpu_mem=64
 
 # Video: 640x480 @ 60 Hz (CEA group 1, mode 1 = VIC 1). The 4:3 / 16:9 choice is an aspect flag the
 # emulator puts into the HDMI AVI InfoFrame at run time (Settings -> Video); it needs no reboot.
@@ -26,3 +25,20 @@ hdmi_force_edid_audio=1
 #hdmi_force_hotplug=1
 
 disable_overscan=1
+
+[pi3]
+kernel=kernel8.img
+
+[pi02]
+kernel=kernel8.img
+
+# Pi 4: use the HDMI connector next to the USB-C power socket
+[pi4]
+kernel=kernel8-rpi4.img
+armstub=armstub8-rpi4.bin
+max_framebuffers=2
+
+[cm4]
+otg_mode=1
+
+[all]
