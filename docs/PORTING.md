@@ -35,3 +35,12 @@ FatFs is not re-entrant, so only core 0 touches the SD card. The machine core as
 * **YM2151 idle skip** (`ymglue.cpp`): while no channel is keyed on and the output has been exactly 0 for 16384 samples, synthesis is skipped
   (timers and busy flag still advance). `tests/host/test_ym.cpp` shows the output is identical to the reference.
 * **Temperature guard** (`kernel.cpp`): every 2 s `CCPUThrottle::GetTemperature()`; at the limit the CPU goes to `CPUSpeedLow`, 5 °C below it back to maximum.
+
+## Test 3
+* **Files**: `src/menu.cpp`, `input.cpp`, `settings.cpp` (menu); `cardguard.c` (the Pi's card as the X16's disk); `net/` (network, web, modem);
+  `uart16550.c`, `midicard.c`, `midiio.cpp`, `serialcard.c` (cards).
+* **Core 0** now runs Circle's scheduler: the network, the web page and the modem are its tasks, and the main loop yields once per pass.
+* **Lending the card**: FatFs is blocked for writing at the linker level (`--wrap=disk_write`). `cardguard.c` keeps the list of sectors that must not change
+  (boot files, ROM, settings, their directory entries and FAT chains). A write to a protected sector fails; one that changes protected words of a shared
+  sector is refused and the X16's next command fails, so that its DOS reports an error. Our own files are written in place, without touching the FAT.
+* **Cards**: they cost nothing until a program writes to one of their registers (`g_extras`).

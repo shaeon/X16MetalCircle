@@ -85,6 +85,7 @@ for f in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat LICENCE.broadcom
 	cp "$FW/$f" "$OUT/"
 done
 mkdir -p "$OUT/firmware"; cp "$WFW"/brcmfmac434* "$OUT/firmware/" 2>/dev/null || true
+cp "$ROOT"/extras/gm.sf2* "$ROOT/tools/term/TERM.PRG" "$OUT/x16/"
 [ -f "$ROOT/roms/rom.bin" ] && cp "$ROOT/roms/rom.bin" "$OUT/x16/"
 echo
 echo "Done: copy the contents of $OUT to a FAT32 SD card."

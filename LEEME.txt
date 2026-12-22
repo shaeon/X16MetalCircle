@@ -1,0 +1,43 @@
+x16metal - prueba 3 (23/12/2026) para Raspberry Pi 3 y 4
+========================================================
+
+INSTALAR
+- Lo mejor es una tarjeta nueva en FAT32: copia todo y añade tu
+  X16DEMO.IMG a la carpeta x16.
+- Si aprovechas la de la prueba 2: copia todo encima y borra x16/temp.csv
+  y x16/x16.cfg (los ajustes empiezan de nuevo).
+- Pi 4: usa el HDMI que está junto a la alimentación.
+
+LO NUEVO (F12 abre el menú; Tab cambia de página; está en español e inglés)
+- Discos: además de una imagen .img, se puede elegir «La tarjeta de la Pi,
+  entera». El X16 ve entonces los ficheros de la tarjeta. Los de arranque
+  de la Pi no los puede cambiar ni borrar.
+- Máquina: hasta 2 MB de RAM, 65C816 y cartuchos .crt.
+- Imagen: líneas de barrido y volumen. Mandos: cuatro, con prueba y
+  asignación de botones.
+- Red: cable o WiFi (2,4 GHz). Pone en hora el X16 y da una página web para
+  pasar ficheros: http://x16metal.local/ o la dirección que sale en el menú.
+  No tiene contraseña hasta que se la pongas en esa misma página del menú.
+- Tarjetas: MIDI (suena sola, sin aparatos) y la serie y de red (módem).
+
+QUÉ PROBAR, POR ORDEN
+1. Second Reality entera, hasta el final de los créditos: olas, chica del
+   caballo y miniaturas. Es lo que quedaba pendiente de la prueba 2.
+2. Planet X16 y Robots, y si el sonido va bien.
+3. ROBOTSMIDI: tiene que sonar la música por la tarjeta MIDI. Espera unos
+   segundos tras encender, mientras se cargan los sonidos.
+4. Discos > La tarjeta de la Pi, entera. En el X16: DOS"$" y cargar algo.
+5. Red: con cable, y después WiFi (Red > Elegir red WiFi; al acabar,
+   Inicio > Reiniciar la Raspberry). Abre la página web y sube un fichero.
+6. Módem: con la red puesta, carga x16/TERM.PRG desde Discos y escribe ATI.
+   Para llamar a una BBS: ATDT"direccion:puerto"
+7. Si tienes: un aparato MIDI por USB, un adaptador serie USB, una Pi 4.
+
+QUÉ MANDAR
+- x16/temp.csv: al acabar, abre el menú y espera 15 segundos antes de apagar.
+- Lo que falle, con una foto y diciendo en qué Pi y en qué punto de la lista.
+- Si se para al arrancar, puede ser la red: pon la tarjeta en el PC, crea
+  x16/x16.cfg con una sola línea, net_mode=0 (red apagada), y dinos si así va.
+
+La red en una Pi de verdad, el MIDI por USB o GPIO14 y el puerto serie no se
+han podido probar antes: es lo más fácil que falle.

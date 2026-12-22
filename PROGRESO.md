@@ -40,4 +40,14 @@ tarjeta MIDI y tarjeta de red del X16. Un commit por bloque. Para retomar: `git 
 - [x] D. (QEMU: web entera con tests/net/web_test.py, NTP; la WiFi solo se puede probar en una Pi) Red de la Pi: src/network.*, web, hora por NTP
 - [x] E. (ROBOTSMIDI suena en el PC con los dos UART; USB y GPIO14 sin probar) MIDI: UART doble (x16core/uart.*), sintetizador (TinySoundFont), salida USB y GPIO14
 - [x] F. (QEMU: llamar, +++, recibir una llamada, con tools/term/TERM.PRG) Tarjeta de red del X16: UART en $9FE0 + módem tipo Zimodem (src/modem.*)
-- [ ] G. Pruebas, tarjeta SD y fuentes de la prueba 3
+- [x] G. Pruebas, tarjeta SD y fuentes de la prueba 3 (entregada el 23/12/2026)
+
+Los nombres definitivos: src/cardguard.c, src/net/ (network, web, modem), src/uart16550.c, src/midicard.c, src/serialcard.c.
+
+Coste de la máquina en el PC con Planet X16: 1,26-1,29 ms por cuadro la prueba 2, 1,30-1,32 la 3.
+QEMU no emula el Ethernet de la Pi 4: con la red encendida se para ahí con una excepción (0xFD580000). Con la red apagada arranca.
+
+Falta que Fernando pruebe (no se puede probar sin placas):
+- lo pendiente de la prueba 2: Second Reality entera y temp.csv; Pi 4.
+- WiFi y cable, web, hora; MIDI por USB y GPIO14; adaptador serie USB; sonido y temperatura de esta versión.
+Ideas sin hacer: entrada MIDI por GPIO, capturas de pantalla, depurador, acelerar el 65C02 y el PSG.
