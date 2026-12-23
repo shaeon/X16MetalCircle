@@ -34,8 +34,9 @@ extern "C" {
 enum {
 	VJ_NONE  = 0,
 	VJ_STEP  = 1,  /* x = clocks stepped                                    */
-	VJ_WRITE = 2,  /* w: reg (bits 4-9), value (bits 12-19)                  */
-	VJ_READ  = 3,  /* w: reg  (reads with side effects: DATA0/DATA1/DC regs) */
+	VJ_WRITE = 2,  /* w: reg (bits 4-9), value (bits 12-19); before it, x clocks
+	                * stepped and VJ_READS(w) reads of DATA0 (or DATA1: bit 31) */
+	VJ_READ  = 3,  /* w: reg, x = how many times (DATA0/DATA1/DC regs)       */
 	VJ_VRAM  = 4,  /* w: value (bits 12-19), x = vram address (direct write) */
 	VJ_RESET = 5,  /* x = MHZ                                                */
 	VJ_WARP  = 6,  /* x = warp_mode (0/1)                                    */
@@ -48,7 +49,8 @@ typedef struct {
 } vj_event_t;
 
 #define VJ_CONSUMERS_MAX 4
-#define VJ_LOG2_SIZE     20
+/* 512 KB: some seven of the busiest frames, and it stays in the shared cache (8 MB did not) */
+#define VJ_LOG2_SIZE     16
 #define VJ_SIZE          (1u << VJ_LOG2_SIZE)
 #define VJ_MASK          (VJ_SIZE - 1u)
 
@@ -69,6 +71,7 @@ typedef struct {
 	uint32_t   min_tail;  /* cached minimum of consumer tails                */
 	uint64_t   stalls;
 	uint32_t   pend;      /* clocks stepped, not in the ring yet            */
+	uint32_t   rd_reg, rd_n; /* reads of a register, not in the ring yet    */
 } vj_producer_t;
 
 /* consumer-local state */
@@ -96,6 +99,7 @@ static inline void vj_producer_init(vj_producer_t *p, vj_ring_t *r)
 	p->min_tail = 0;
 	p->stalls = 0;
 	p->pend = 0;
+	p->rd_reg = p->rd_n = 0;
 }
 
 static inline uint32_t vj_min_tail(vj_ring_t *r)
@@ -162,8 +166,18 @@ static inline void vj_flush_step(vj_producer_t *p)
 {
 	if (p->pend) { uint32_t c = p->pend; p->pend = 0; vj_push_raw(p, VJ_STEP, c); }
 }
+/* A read changes VERA's address and cache, but nothing that is on the screen: it can
+ * move after a STEP, never after a write or a read of another register. A program that
+ * copies video memory does 4 reads and a write for every 4 pixels, and all of it, with
+ * the clocks in between, travels in one event. */
+#define VJ_READS_MAX 1023u
+static inline void vj_flush_reads(vj_producer_t *p)
+{
+	if (p->rd_n) { uint32_t n = p->rd_n; p->rd_n = 0; vj_push_raw(p, VJ_READ | p->rd_reg << 4, n); }
+}
 static inline void vj_push(vj_producer_t *p, uint32_t w, uint32_t x)
 {
+	vj_flush_reads(p);
 	vj_flush_step(p);
 	vj_push_raw(p, w, x);
 }
@@ -175,11 +189,26 @@ static inline void vj_push_step(vj_producer_t *p, uint32_t clocks)
 }
 static inline void vj_push_write(vj_producer_t *p, uint8_t reg, uint8_t value)
 {
-	vj_push(p, VJ_WRITE | ((uint32_t)(reg & 0x3f) << 4) | ((uint32_t)value << 12), 0);
+	uint32_t w = VJ_WRITE | ((uint32_t)(reg & 0x3f) << 4) | ((uint32_t)value << 12);
+	if (p->rd_n) {
+		if (p->rd_reg == 3 || p->rd_reg == 4) {
+			w |= p->rd_n << 20 | (p->rd_reg - 3) << 31;
+			p->rd_n = 0;
+		} else {
+			vj_flush_reads(p);
+		}
+	}
+	uint32_t c = p->pend;
+	p->pend = 0;
+	vj_push_raw(p, w, c);
 }
 static inline void vj_push_read(vj_producer_t *p, uint8_t reg)
 {
-	vj_push(p, VJ_READ | ((uint32_t)(reg & 0x3f) << 4), 0);
+	if (p->rd_reg != (reg & 0x3fu) || p->rd_n >= VJ_READS_MAX) {
+		vj_flush_reads(p);
+		p->rd_reg = reg & 0x3f;
+	}
+	p->rd_n++;
 }
 static inline void vj_push_vram(vj_producer_t *p, uint32_t addr, uint8_t value)
 {
@@ -221,6 +250,8 @@ static inline bool vj_pop(vj_consumer_t *c, vj_event_t *ev)
 #define VJ_TYPE(w)  ((w) & 0xf)
 #define VJ_REG(w)   (((w) >> 4) & 0x3f)
 #define VJ_VAL(w)   (((w) >> 12) & 0xff)
+#define VJ_READS(w) (((w) >> 20) & VJ_READS_MAX)     /* of a VJ_WRITE */
+#define VJ_READS_REG(w) (3u + ((w) >> 31))
 
 #ifdef __cplusplus
 }

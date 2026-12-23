@@ -78,6 +78,23 @@ static void add_idle(unsigned index, uint64_t us)
 	__atomic_fetch_add(&g_idle_us[index & 1], (uint32_t)us, __ATOMIC_RELAXED);
 }
 
+/* the time goes on; at the end of a frame, its lines go to the screen's page */
+static void step(const vr_api_t *v, unsigned index, unsigned count, uint8_t mhz, uint32_t clocks, unsigned *seq)
+{
+	if (!v->step((float)mhz, (float)clocks, false) || !v->frame_was_rendered()) {
+		return;
+	}
+	unsigned pitch = 0;
+	uint64_t t0 = plat_micros();
+	uint8_t *dst = plat_frame_acquire(*seq, &pitch);
+	add_idle(index, plat_micros() - t0);
+	if (dst) {
+		copy_bands_1to1(v->framebuffer(), dst, pitch, index, count);
+	}
+	plat_frame_release(index, *seq);
+	(*seq)++;
+}
+
 void render_core_run(unsigned index, unsigned count)
 {
 	const vr_api_t *v = index ? &c1_vr_api : &vr_api;
@@ -112,25 +129,21 @@ void render_core_run(unsigned index, unsigned count)
 		}
 		switch (VJ_TYPE(ev.w)) {
 		case VJ_STEP:
-			if (v->step((float)mhz, (float)ev.x, false)) {
-				if (v->frame_was_rendered()) {
-					unsigned pitch = 0;
-					uint64_t t0 = plat_micros();
-					uint8_t *dst = plat_frame_acquire(seq, &pitch);
-					add_idle(index, plat_micros() - t0);
-					if (dst) {
-						copy_bands_1to1(v->framebuffer(), dst, pitch, index, count);
-					}
-					plat_frame_release(index, seq);
-					seq++;
-				}
-			}
+			step(v, index, count, mhz, ev.x, &seq);
 			break;
 		case VJ_WRITE:
+			for (unsigned n = VJ_READS(ev.w); n; n--) {
+				(void)v->read((uint8_t)VJ_READS_REG(ev.w), false);
+			}
+			if (ev.x) {
+				step(v, index, count, mhz, ev.x, &seq);
+			}
 			v->write((uint8_t)VJ_REG(ev.w), (uint8_t)VJ_VAL(ev.w));
 			break;
 		case VJ_READ:
-			(void)v->read((uint8_t)VJ_REG(ev.w), false);
+			for (unsigned n = ev.x; n; n--) {
+				(void)v->read((uint8_t)VJ_REG(ev.w), false);
+			}
 			break;
 		case VJ_RESET:
 			mhz = (uint8_t)ev.x;

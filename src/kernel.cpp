@@ -69,7 +69,7 @@ CKernel::CKernel(void)
 	m_Throttle(CPUSpeedLow),              /* the governor raises it when needed */
 	m_pDisplay(0),
 	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
-	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
+	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nUnder(0), m_nOver(0), m_nGlitchLines(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
 	m_nNVRAMAge(0), m_nSeconds(0), m_bTimeKnown(false), m_nSerialBaud(0), m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
@@ -156,7 +156,8 @@ void CKernel::SetClock(unsigned nMHz)
 void CKernel::ClockAndHeat(unsigned nTicks)
 {
 	unsigned nElapsed = nTicks - m_nTickLoad;
-	if (nElapsed >= 20) {                                   /* every 200 ms: load and clock */
+	bool bHurry = m_Settings.clock_mode == GOV_AUTO && m_Governor.cur < m_Governor.cap && nElapsed >= 2 && machine_is_late();
+	if (nElapsed >= 20 || bHurry) {                         /* every 200 ms, or as soon as a frame is late: load and clock */
 		m_nTickLoad = nTicks;
 		uint32_t us, frames, late;
 		machine_take_work(&us, &frames, &late);
@@ -171,6 +172,19 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 				m_nLoad[i + 1] = pct >= 100 ? 0 : 100 - pct;
 			}
 			m_nLate += late;
+			uint32_t under, over;
+			audio_glitches(&under, &over);
+			m_nUnder += under;
+			m_nOver += over;
+			if ((under || over) && !warp && frames && m_nGlitchLines < 200) {      /* when, exactly */
+				size_t n = strlen(m_LogText);
+				if (n < sizeof m_LogText - 1000) {
+					m_nGlitchLines++;
+					snprintf(m_LogText + n, sizeof m_LogText - n, "# %u.%u s: sound gaps %u, skips %u; late %u; %u MHz, machine %u %%, render %u %% %u %%\n",
+					         nTicks / 100, nTicks / 10 % 10, (unsigned) under, (unsigned) over, (unsigned) late, m_nMHz,
+					         m_nLoad[0], m_nLoad[1], m_nLoad[2]);
+				}
+			}
 			unsigned load = m_nLoad[0];
 			for (unsigned i = 1; i < 3; i++) {
 				if (m_nLoad[i] > load) load = m_nLoad[i];
@@ -180,6 +194,9 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 			if (f != before) {
 				SetClock(f);
 			}
+		} else {
+			uint32_t under, over;
+			audio_glitches(&under, &over);                  /* with the menu open there is no sound */
 		}
 	}
 	if (nTicks - m_nTickTherm >= 200) {                     /* every 2 s: temperature */
@@ -216,8 +233,8 @@ void CKernel::LogHeat(unsigned nSeconds)
 	if (!Tags.GetTag(PROPTAG_GET_THROTTLED, &Throttled, sizeof Throttled, 4)) {
 		Throttled.nValue = 0;
 	}
-	uint32_t under, over;
-	audio_glitches(&under, &over);
+	uint32_t under = m_nUnder, over = m_nOver;
+	m_nUnder = m_nOver = 0;
 	size_t n = strlen(m_LogText);
 	if (n > sizeof m_LogText - 200) {
 		return;                           /* full: the X16 has had the card for a long time */
@@ -340,7 +357,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	cfg.fast_load = m_Settings.fast_load;
 	cfg.keymap = m_Settings.keymap;
 	cfg.audio_rate = m_Settings.hdmi_audio ? X16_HDMI_RATE : X16_PWM_RATE;
-	cfg.audio_buffers = 12;                              /* 63 ms, kept half full by audio_servo() */
+	cfg.audio_buffers = 16;                              /* 85 ms, kept half full by audio_servo() */
 	cfg.cpu816 = m_Settings.cpu816;
 	cfg.midline = m_Settings.midline;
 	cfg.ym_irq = m_Settings.ym_irq;

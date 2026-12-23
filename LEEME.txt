@@ -1,14 +1,21 @@
-x16metal - prueba 3 (23/12/2026) para Raspberry Pi 3 y 4
+x16metal - prueba 4 (23/12/2026) para Raspberry Pi 3 y 4
 ========================================================
 
 INSTALAR
 - Lo mejor es una tarjeta nueva en FAT32: copia todo y añade tu
   X16DEMO.IMG a la carpeta x16.
-- Si aprovechas la de la prueba 2: copia todo encima y borra x16/temp.csv
-  y x16/x16.cfg (los ajustes empiezan de nuevo).
+- Si ya tienes la prueba 3: copia encima solo kernel8.img y
+  kernel8-rpi4.img, y borra x16/temp.csv.
+- Si tienes la prueba 2: copia todo encima y borra x16/temp.csv y
+  x16/x16.cfg (los ajustes empiezan de nuevo).
 - Pi 4: usa el HDMI que está junto a la alimentación.
 
-LO NUEVO (F12 abre el menú; Tab cambia de página; está en español e inglés)
+CAMBIOS DE LA PRUEBA 4
+- Menos trabajo en las escenas que copian imágenes (la chica del caballo),
+  un reloj que sube en cuanto hace falta y más margen para el sonido.
+- x16/temp.csv apunta el segundo exacto de cada hueco del sonido.
+
+LO NUEVO DE LA PRUEBA 3 (F12 abre el menú; Tab cambia de página; está en español e inglés)
 - Discos: además de una imagen .img, se puede elegir «La tarjeta de la Pi,
   entera». El X16 ve entonces los ficheros de la tarjeta. Los de arranque
   de la Pi no los puede cambiar ni borrar.
@@ -21,8 +28,10 @@ LO NUEVO (F12 abre el menú; Tab cambia de página; está en español e inglés)
 - Tarjetas: MIDI (suena sola, sin aparatos) y la serie y de red (módem).
 
 QUÉ PROBAR, POR ORDEN
-1. Second Reality entera, hasta el final de los créditos: olas, chica del
-   caballo y miniaturas. Es lo que quedaba pendiente de la prueba 2.
+1. Second Reality entera. Escucha la chica del caballo: si el sonido se
+   corta, apunta en qué momento. Es normal que al final de esa escena la
+   música se apague y haya unos 2,5 segundos de silencio.
+   Si se corta, repítela con Sistema > Reloj de la Raspberry en «máximo».
 2. Planet X16 y Robots, y si el sonido va bien.
 3. ROBOTSMIDI: tiene que sonar la música por la tarjeta MIDI. Espera unos
    segundos tras encender, mientras se cargan los sonidos.

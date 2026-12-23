@@ -57,4 +57,13 @@ Ideas sin hacer: entrada MIDI por GPIO, capturas de pantalla, depurador, acelera
   abajo arriba, a 30 por segundo y en unos 1,5 cuadros, y se cruza con el barrido. Con BATCH_MAX = 1 (paso a paso)
   el corte sale en la misma línea (2-4 de diferencia), así que no es de los atajos del emulador.
 - Los escalones de los bordes son el efecto gelatina. Coste: más que la media, menos que la cara girando (18800-20400).
-- Falta saber si es eso lo que ve: pedido vídeo, temp.csv y comparar con el x16emu oficial.
+
+## Prueba 4 (23/12/2026): los cortes son del sonido, no de la imagen
+- La demo, bien: la cola PCM de VERA se comporta igual paso a paso. Silencio natural en los cuadros 30690-30840.
+- El caballo era la escena con más mensajes en el diario de VERA (30.000 por cuadro; las olas 27.700).
+  Ahora VJ_WRITE lleva dentro los relojes y las lecturas anteriores: 7.400 y 3.800. Diario de 8 MB a 512 KB.
+  Imagen y sonido de 37.000 cuadros con la misma huella. Coste de la máquina en el PC en esa escena: -10 a -15 %.
+- Reloj: machine_is_late() lo sube en unos 20 ms (antes hasta 200, con 30 ms de sonido guardado). En la simulación quita los
+  huecos del cuadro 7200; en el caballo no salían huecos, así que falta confirmarlo en la Pi.
+- Búfer de sonido de 63 a 85 ms (unos 10 ms más de retardo). temp.csv: línea "# segundo: sound gaps" por cada hueco.
+- Si sigue: mirar esas líneas (si la máquina pasa del 100 % a 1200 MHz, hay que acelerar el 65C02; si no, es otra cosa).

@@ -656,6 +656,9 @@ void machine_take_work(uint32_t *us, uint32_t *frames, uint32_t *late)
 	*us = __atomic_exchange_n(&g_work_us, 0, __ATOMIC_RELAXED);
 	*late = __atomic_exchange_n(&g_work_late, 0, __ATOMIC_RELAXED);
 }
+/* a frame has just ended late: the clock cannot wait for the next look at the load,
+ * because the sound that is ready lasts for some 30 ms */
+bool machine_is_late(void) { return __atomic_load_n(&g_work_late, __ATOMIC_RELAXED) != 0; }
 unsigned machine_load_pct(void) { return g_load_pct; }
 #define FRAME_US (framesync_period_ns() / 1000)   /* what a frame lasts: see framesync.h */
 
@@ -698,7 +701,7 @@ static bool frame_boundary(void)
 		uint64_t now = plat_micros();
 		if (g_work_t0 && now - g_work_t0 < 1000000) {
 			__atomic_fetch_add(&g_work_us, (uint32_t)(now - g_work_t0), __ATOMIC_RELAXED);
-			if (now > g_deadline + FRAME_US + 4000) {
+			if (now > g_deadline + FRAME_US + 2000) {
 				__atomic_fetch_add(&g_work_late, 1, __ATOMIC_RELAXED);
 			}
 			__atomic_fetch_add(&g_work_frames, 1, __ATOMIC_RELEASE);

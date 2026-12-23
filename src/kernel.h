@@ -31,7 +31,7 @@
 #include "midiio.h"
 #include <circle/sched/scheduler.h>
 
-#define X16METAL_VERSION "test 3 (23-Dec-2026)"
+#define X16METAL_VERSION "test 4 (23-Dec-2026)"
 
 class CKernel;
 
@@ -127,6 +127,8 @@ private:
 	unsigned        m_nTemp;
 	unsigned        m_nLoad[3];         /* %: machine core, renderers */
 	unsigned        m_nLate;            /* late frames since the last log line */
+	unsigned        m_nUnder, m_nOver;  /* sound gaps and skips since the last log line */
+	unsigned        m_nGlitchLines;
 	unsigned        m_nTickLoad, m_nTickTherm, m_nTickLog;
 	unsigned        m_nLogRows;
 	unsigned        m_nLogDrawn;

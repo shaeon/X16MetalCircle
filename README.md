@@ -4,7 +4,7 @@ A bare-metal port of the [X16Community x16-emulator](https://github.com/X16Commu
 built on [Circle](https://github.com/rsta2/circle) (via circle-stdlib), in the style of
 [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle). No Linux, no SDL: the Pi boots straight into the emulator.
 
-> **Status: test 3 (23-Dec-2026).** One card for the Pi 3 / 3B+ / Zero 2 W (`kernel8.img`) and the Pi 4 / 400 (`kernel8-rpi4.img`).
+> **Status: test 4 (23-Dec-2026).** One card for the Pi 3 / 3B+ / Zero 2 W (`kernel8.img`) and the Pi 4 / 400 (`kernel8-rpi4.img`).
 > Checked in QEMU with ROM R49 (on its Pi 4 without USB or network). **Not yet checked on real boards**: WiFi, the Pi 4's network,
 > MIDI over USB and GPIO14, the USB serial adapter, and the sound and heat of this version.
 
@@ -113,4 +113,4 @@ Circle/circle-stdlib: GPL-3.0 / their own licences; wpa_supplicant: BSD; TinySou
 
 ## AI assistance
 
-The changes of tests 1, 2 and 3 were made with the help of Claude (Anthropic).
+The changes of tests 1 to 4 were made with the help of Claude (Anthropic).
