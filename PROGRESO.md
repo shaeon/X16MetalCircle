@@ -84,6 +84,7 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
 - [x] Los que tienen contraseñas (wpa_supplicant.conf, x16.cfg) no salen de ninguna manera, tampoco por su nombre corto de la FAT.
 - [x] Red de dev: ventana de TCP, medidas con señal, enlace, canal y paquetes repetidos, prueba de velocidad.
 - Probado en QEMU con tests/net/web_test.py; la imagen en 720p/1080p, la señal de la WiFi y apagar, solo en una placa.
+- La Pi 4 de QEMU 9.2.4 no monta la tarjeta con ninguna versión desde la prueba 3: solo compilada, falta probarla en una placa.
 - El QEMU 8 con red no refresca la pantalla (ni el menú con F12): para verla, el 9.2.4 sin red.
 
 ## Publicación en github.com/shaeon/X16MetalCircle
