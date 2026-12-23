@@ -113,3 +113,28 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
 - WiFi: calidad de la senal (buena > -60, regular >= -70, mala) como en ZXMetalCircle, en la lista y en Red cuando se esta conectado. Sin probar con WiFi de verdad.
 - Pendiente de decidir: 4:3 / 16:9 en 1080p y 720p, para la 1.1 (en 16:9 no caben pixeles iguales).
 - Sonido por HDMI de fabrica (hdmi_audio=1). Quien tenga ya x16.cfg conserva lo suyo.
+
+## 1.0.2 (23/12/2026): Second Reality va a tirones y calienta la Pi de Shaeon
+- Video suyo (1.0.1, 1080p con pixeles iguales, reloj al maximo, limite 75): 9 cuadros/s bajando a 5 en la bola (cuadros 9820-9930),
+  75 C y 800 MHz. Subiendo el limite a 80 va "mas estable". La causa no esta confirmada: falta su temp.csv.
+- El nucleo lleva el mismo ritmo que x16-emulator (comparadas las lecturas de la tarjeta, 340 s de demo).
+- Coste del nucleo de la maquina: con musica, el 60 % es sonido (YM2151 37 %, mezcla 12 %, PSG 11 %).
+- Hecho: YM (paso de fase con PM), PSG, mezcla y audio_step, con la misma huella de imagen y sonido en 15.000 cuadros: 3-7 % menos en el PC.
+- Hecho: VJ_DROP: si los dibujantes van mas de dos cuadros por detras, el siguiente no se dibuja y el X16 no se frena.
+- Hecho: el reloj vuelve a subir a 3 grados del limite (antes 5); limite de fabrica 80. El HID++ del K400 solo se lee con la opcion puesta.
+- temp.csv: no dibujados, vueltas del nucleo 0, la mas larga, ms en vueltas de mas de 5 ms, red y modo HDMI.
+- temp.csv de Fernando (prueba 1, Pi 3): el nucleo 1 llega al 99-106 % a 1200 MHz en los segundos 518-525, con cortes de sonido;
+  nucleo 0, red y dibujantes van sobrados. Esa es la escena de referencia.
+- Plan de cuatro pasos (pedido por Shaeon), los cuatro hechos. Medido en el PC, cuadros 5000-14000, ms por cuadro:
+  1.0.1: maquina 0,735, dibujantes 0,571 y 0,553. Prueba 2: maquina 0,29, dibujantes 0,20 y 0,37 (el segundo, con el sonido dentro).
+  1. Dibujar menos: las lineas dobles se copian, solo las columnas que se ven, tiles de una vez.
+  2. El sonido lo hace el nucleo 3 (sound_model.c: lo que un programa puede leer se queda en el 1). Bandas 5:3.
+  3. Nucleo 1: camino rapido del 65C02 (tools/cpu/gen_fast.py -> x16core/cpu_fast.inc; tests/host/test_cpu.c lo compara con step6502)
+     y los aparatos avanzan solo cuando puede pasar algo (plan_batch en machine.c). Con -DBATCH_TEST da un paso por instruccion:
+     misma imagen y mismo sonido en 22.000 cuadros de la demo. De paso: el temporizador 1 de la VIA contaba dos veces unos relojes
+     (fallo de x16-emulator), y "efectos a mitad de linea" es ahora exacto.
+  4. Copia a la pantalla: en vez de DMA, la memoria de la pantalla pasa a "write combining" (src/fbmem.c). fb_fast=0 en x16.cfg lo quita.
+     La cabecera de temp.csv dice cuanto tarda un cuadro antes y despues; columnas copy0 y copy1. FALTA MEDIRLO EN UNA PI DE VERDAD
+     (en QEMU la Pi 4 no llega a la pantalla, asi que ahi no esta probado).
+- 24/12/2026: a Shaeon le va bien la prueba 2. Juntado en main como 1.0.2. Falta el temp.csv de una Pi con la medida de la copia, y la Pi 4.
+- La release 1.0.1 no llego a publicarse (24/12/2026, visto desde fuera): la 1.0.2 lleva tambien sus cambios.

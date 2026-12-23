@@ -9,6 +9,7 @@
  * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "display.h"
+#include "fbmem.h"
 #include "idle.h"
 #include "framesync.h"
 #include "platform.h"
@@ -19,14 +20,15 @@
 
 CX16Display *CX16Display::s_pThis = 0;
 
-CX16Display::CX16Display(unsigned nRenderers, boolean bIntScale)
+CX16Display::CX16Display(unsigned nRenderers, boolean bIntScale, boolean bCombine)
 :	m_nRenderers(nRenderers),
-	m_nFbW(W), m_nFbH(H), m_nX(0), m_nY(0), m_nStep(H), m_bIntScale(bIntScale),
+	m_nFbW(W), m_nFbH(H), m_nX(0), m_nY(0), m_nStep(H), m_bIntScale(bIntScale), m_bCombine(bCombine),
 	m_pFB(0), m_pBase(0), m_nPitch(0),
 	m_nComplete(0), m_nShown(0), m_bMenu(FALSE), m_pMenu(0),
 	m_nSlot(0), m_nLastNew(0), m_nRepeated(0), m_nSyncChecks(0), m_nSyncBad(0), m_nNextCheck(0)
 {
 	s_pThis = this;
+	m_nCopyUs[0] = m_nCopyUs[1] = 0;
 	for (unsigned i = 0; i < 8; i++) {
 		m_nDone[i] = 0;
 	}
@@ -87,8 +89,26 @@ boolean CX16Display::Initialize(void)
 		plat_boot_log("frame buffer: it holds %04X %04X %04X %04X %04X %04X %04X %04X %04X %04X %04X %04X; clearing",
 		              p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11]);
 	}
+	if (m_bCombine) {                         /* how long a frame takes to copy, before and after: for temp.csv */
+		m_nCopyUs[0] = m_nCopyUs[1] = TimeCopy();
+		m_bCombine = fbmem_combine(m_pBase, (size_t) m_nPitch * Lines());
+		if (m_bCombine) m_nCopyUs[1] = TimeCopy();
+		plat_boot_log("frame buffer: %s, a frame is copied in %u us (it was %u)", m_bCombine ? "write combining" : "device memory",
+		              m_nCopyUs[1], m_nCopyUs[0]);
+	}
 	memset(m_pBase, 0, (size_t) m_nPitch * Lines());
 	return TRUE;
+}
+
+unsigned CX16Display::TimeCopy(void)
+{
+	memset(m_pMenu, 0, W * H * 2);
+	u64 t = plat_micros();
+	for (unsigned y = 0; y < H; y++) {
+		fb_copy((u8 *) Row(0, y), (const u8 *) (m_pMenu + y * W), W * 2);
+	}
+	asm volatile("dsb sy");
+	return (unsigned) (plat_micros() - t);
 }
 
 volatile u16 *CX16Display::Row(unsigned page, int y) const

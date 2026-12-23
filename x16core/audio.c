@@ -3,6 +3,7 @@
 // All rights reserved. License: 2-clause BSD
 
 #include "audio.h"
+#include "sound_model.h"
 #include "glue.h"
 #include "vera_psg.h"
 #include "vera_pcm.h"
@@ -91,6 +92,17 @@ static int16_t ym_buf[2 * SAMPLES_PER_BUFFER];
 static int16_t fs_buf[2 * SAMPLES_PER_BUFFER];
 
 uint32_t host_sample_rate = 0;
+static int32_t clks_room = -1;            /* CPU clocks until the YM2151 buffer is full; -1 = work it out */
+/* [x16metal] samples of silence at the end of each buffer: what is all silent needs no filter */
+static uint32_t vera_mute = SAMPLES_PER_BUFFER, ym_mute = SAMPLES_PER_BUFFER, fs_mute = SAMPLES_PER_BUFFER;
+
+static void
+count_mute(uint32_t *mute, const int16_t *a, const int16_t *b, uint32_t n)
+{
+	uint32_t i = n;
+	while (i && !(a[i * 2 - 1] | a[i * 2 - 2]) && (!b || !(b[i * 2 - 1] | b[i * 2 - 2]))) i--;
+	*mute = i ? n - i : *mute < SAMPLES_PER_BUFFER ? *mute + n : *mute;
+}
 static uint32_t quiet_run = 0;    /* samples of silence so far */
 
 bool
@@ -275,27 +287,41 @@ audio_close(void)
 }
 
 void
-audio_step(int cpu_clocks)
+snd_step(int cpu_clocks)
 {
 	// Accumulate how many samples each source have to render
 	if (audio_dev == 0) {
 		return;
 	}
 
+	/* [x16metal] This runs several thousand times per frame: the divisions are done only when the
+	 * speed changes, and the room in the buffer only after snd_render() */
+	static uint8_t mhz;
+	static uint32_t k_vera, k_ym, k_fs;
+	if (mhz != MHZ) {
+		mhz = MHZ;
+		k_vera = (uint32_t)VERA_SAMP_CLKS_PER_CPU_CLK;
+		k_ym = (uint32_t)YM_SAMP_CLKS_PER_CPU_CLK;
+		k_fs = (uint32_t)FS_SAMP_CLKS_PER_CPU_CLK;
+		clks_room = -1;
+	}
 	while (cpu_clocks > 0) {
 		// Only the source with the higest sample rate (YM2151) is needed for calculation
-		uint32_t max_cpu_clks_ym = ((ym_samp_pos_rd - ym_samp_pos_hd - (1 << SAMP_POS_FRAC_BITS)) & SAMP_POS_MASK_FRAC) / YM_SAMP_CLKS_PER_CPU_CLK;
-		uint32_t max_cpu_clks = SDL_min(cpu_clocks, max_cpu_clks_ym);
-		vera_samp_pos_hd = (vera_samp_pos_hd + max_cpu_clks * VERA_SAMP_CLKS_PER_CPU_CLK) & SAMP_POS_MASK_FRAC;
-		ym_samp_pos_hd = (ym_samp_pos_hd + max_cpu_clks * YM_SAMP_CLKS_PER_CPU_CLK) & SAMP_POS_MASK_FRAC;
-		fs_samp_pos_hd = (fs_samp_pos_hd + max_cpu_clks * FS_SAMP_CLKS_PER_CPU_CLK) & SAMP_POS_MASK_FRAC;
+		if (clks_room < 0) {
+			clks_room = (int32_t)(((ym_samp_pos_rd - ym_samp_pos_hd - (1 << SAMP_POS_FRAC_BITS)) & SAMP_POS_MASK_FRAC) / k_ym);
+		}
+		uint32_t max_cpu_clks = SDL_min(cpu_clocks, clks_room);
+		vera_samp_pos_hd = (vera_samp_pos_hd + max_cpu_clks * k_vera) & SAMP_POS_MASK_FRAC;
+		ym_samp_pos_hd = (ym_samp_pos_hd + max_cpu_clks * k_ym) & SAMP_POS_MASK_FRAC;
+		fs_samp_pos_hd = (fs_samp_pos_hd + max_cpu_clks * k_fs) & SAMP_POS_MASK_FRAC;
+		clks_room -= (int32_t)max_cpu_clks;
 		cpu_clocks -= max_cpu_clks;
-		if (cpu_clocks > 0) audio_render();
+		if (cpu_clocks > 0) snd_render();
 	}
 }
 
 void
-audio_render()
+snd_render(void)
 {
 	// Render all audio sources until read and write positions catch up
 	// This happens when there's a change to sound registers or one of the
@@ -305,19 +331,22 @@ audio_render()
 	}
 
 	uint32_t pos, len;
+	clks_room = -1;
 
 	pos = (vera_samp_pos_wr + 1) & SAMP_POS_MASK;
 	len = ((vera_samp_pos_hd >> SAMP_POS_FRAC_BITS) - vera_samp_pos_wr) & SAMP_POS_MASK;
 	vera_samp_pos_wr = vera_samp_pos_hd >> SAMP_POS_FRAC_BITS;
 	if (pos + len > SAMPLES_PER_BUFFER) {
-		psg_render(&psg_buf[pos * 2], SAMPLES_PER_BUFFER - pos);
-		pcm_render(&pcm_buf[pos * 2], SAMPLES_PER_BUFFER - pos);
+		snd_psg_render(&psg_buf[pos * 2], SAMPLES_PER_BUFFER - pos);
+		snd_pcm_render(&pcm_buf[pos * 2], SAMPLES_PER_BUFFER - pos);
+		count_mute(&vera_mute, &psg_buf[pos * 2], &pcm_buf[pos * 2], SAMPLES_PER_BUFFER - pos);
 		len -= SAMPLES_PER_BUFFER - pos;
 		pos = 0;
 	}
 	if (len > 0) {
-		psg_render(&psg_buf[pos * 2], len);
-		pcm_render(&pcm_buf[pos * 2], len);
+		snd_psg_render(&psg_buf[pos * 2], len);
+		snd_pcm_render(&pcm_buf[pos * 2], len);
+		count_mute(&vera_mute, &psg_buf[pos * 2], &pcm_buf[pos * 2], len);
 	}
 
 	pos = (ym_samp_pos_wr + 1) & SAMP_POS_MASK;
@@ -325,11 +354,13 @@ audio_render()
 	ym_samp_pos_wr = ym_samp_pos_hd >> SAMP_POS_FRAC_BITS;
 	if ((pos + len) > SAMPLES_PER_BUFFER) {
 		YM_stream_update((uint16_t *)&ym_buf[pos * 2], SAMPLES_PER_BUFFER - pos);
+		count_mute(&ym_mute, &ym_buf[pos * 2], 0, SAMPLES_PER_BUFFER - pos);
 		len -= SAMPLES_PER_BUFFER - pos;
 		pos = 0;
 	}
 	if (len > 0) {
 		YM_stream_update((uint16_t *)&ym_buf[pos * 2], len);
+		count_mute(&ym_mute, &ym_buf[pos * 2], 0, len);
 	}
 
 	pos = (fs_samp_pos_wr + 1) & SAMP_POS_MASK;
@@ -337,11 +368,13 @@ audio_render()
 	fs_samp_pos_wr = fs_samp_pos_hd >> SAMP_POS_FRAC_BITS;
 	if ((pos + len) > SAMPLES_PER_BUFFER) {
 		midi_synth_render(&fs_buf[pos * 2], SAMPLES_PER_BUFFER - pos);
+		count_mute(&fs_mute, &fs_buf[pos * 2], 0, SAMPLES_PER_BUFFER - pos);
 		len -= SAMPLES_PER_BUFFER - pos;
 		pos = 0;
 	}
 	if (len > 0) {
 		midi_synth_render(&fs_buf[pos * 2], len);
+		count_mute(&fs_mute, &fs_buf[pos * 2], 0, len);
 	}
 
 	uint32_t wridx_old = wridx;
@@ -357,6 +390,7 @@ audio_render()
 	len_fs = (len_fs - (4 << SAMP_POS_FRAC_BITS)) / fs_samps_per_host_samps;
 	len = SDL_min(len_vera, len_ym);
 	len = SDL_min(len, len_fs);
+	const bool vera_silent = vera_mute >= SAMPLES_PER_BUFFER, ym_silent = ym_mute >= SAMPLES_PER_BUFFER, fs_silent = fs_mute >= SAMPLES_PER_BUFFER;
 	SDL_LockAudioDevice(audio_dev);
 	for (int i = 0; i < len; i++) {
 		int32_t samp[8];
@@ -368,7 +402,8 @@ audio_render()
 		int32_t fs_out_l = 0;
 		int32_t fs_out_r = 0;
 		// Don't resample VERA outputs if the host sample rate is as desired
-		if (!resample_vera) {
+		if (vera_silent) {
+		} else if (!resample_vera) {
 			pos = (vera_samp_pos_rd >> SAMP_POS_FRAC_BITS) * 2;
 			vera_out_l = ((uint32_t)psg_buf[pos] + pcm_buf[pos]) << 14;
 			vera_out_r = ((uint32_t)psg_buf[pos + 1] + pcm_buf[pos + 1]) << 14;
@@ -391,6 +426,7 @@ audio_render()
 			vera_out_l >>= 1;             // [x16metal] the filter's unity is 1 << 15: same level as without it
 			vera_out_r >>= 1;
 		}
+		if (!ym_silent) {
 		filter_idx = (ym_samp_pos_rd >> (SAMP_POS_FRAC_BITS - 8)) & 0xff;
 		pos = (ym_samp_pos_rd >> SAMP_POS_FRAC_BITS) * 2;
 		for (int j = 0; j < 8; j += 2) {
@@ -406,8 +442,10 @@ audio_render()
 		ym_out_r += samp[5] * filter[255 - filter_idx];
 		ym_out_l += samp[6] * filter[511 - filter_idx];
 		ym_out_r += samp[7] * filter[511 - filter_idx];
+		}
 		// Don't resample MIDI synth outputs if the host sample rate matches it
-		if (!resample_vera) {
+		if (fs_silent) {
+		} else if (!resample_vera) {
 			pos = (fs_samp_pos_rd >> SAMP_POS_FRAC_BITS) * 2;
 			fs_out_l = (uint32_t)fs_buf[pos] << 14;
 			fs_out_r = (uint32_t)fs_buf[pos + 1] << 14;

@@ -35,6 +35,7 @@
 #define video_space_write r_video_space_write
 #define video_step r_video_step
 #define video_touch r_video_touch
+#define video_drop_next r_video_drop_next
 #define video_write r_video_write
 #define warp_mode r_warp_mode
 #define MHZ r_MHZ

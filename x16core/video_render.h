@@ -6,6 +6,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+/* Which bands of lines each renderer draws. With two, the second one also makes the sound: it gets
+ * three of every eight. */
+static inline bool vr_band_is_mine(unsigned band, unsigned index, unsigned count)
+{
+	return count == 2 ? (((0x92u >> (band & 7)) & 1) == index) : band % count == index;
+}
 void vr_configure(unsigned index, unsigned count, unsigned band);
 void vr_set_mhz(unsigned char m);
 void vr_set_warp(bool w);
@@ -21,6 +27,8 @@ bool     r_video_step(float mhz, float steps, bool midline);
 void     r_video_init_headless(void);
 const uint16_t *r_video_framebuffer(void);
 bool     r_video_frame_was_rendered(void);
+void     r_video_drop_next(void);
+void     vr_set_sound(bool on);
 extern bool r_warp_mode;
 extern uint8_t r_MHZ;
 /* The replica is built twice (the second object has every global symbol renamed
@@ -38,6 +46,8 @@ typedef struct {
 	const uint16_t *(*framebuffer)(void);   /* 640x480 RGB565 */
 	bool     (*frame_was_rendered)(void);
 	void     (*set_midline)(bool on);       /* raster effects in the middle of a line */
+	void     (*drop_next)(void);            /* the next frame is followed, but not drawn */
+	void     (*set_sound)(bool on);         /* this replica also makes the sound (sound_model.h) */
 } vr_api_t;
 extern const vr_api_t vr_api;     /* replica A (renderer 0) */
 extern const vr_api_t c1_vr_api;  /* replica B (renderer 1) */

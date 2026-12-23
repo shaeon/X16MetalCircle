@@ -10,7 +10,7 @@ Port inicial a la Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Grupo de Telegram**: dudas, pruebas y novedades en <https://t.me/x16MetalCircle>
 
-> **Versión 1.0.1 (diciembre de 2026).** Probada en una Raspberry Pi 3. La WiFi, la Pi 4, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
+> **Versión 1.0.2 (diciembre de 2026).** Probada en una Raspberry Pi 3. La WiFi, la Pi 4, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
 
 ## Agradecimientos
 
@@ -94,15 +94,16 @@ Con GCC para `aarch64-none-elf` (del 13 al 15), git, make y conexión a internet
 
 Descarga circle-stdlib v21 y el firmware de la Pi, lo compila todo y deja la tarjeta en `sdcard/`. Si hay un `roms/rom.bin`, queda dentro del kernel: ese kernel no lo compartas.
 
-`tests/host/run_tests.sh` pasa las pruebas en un PC: la caché del disco, los dibujantes, el reloj, la sincronización con la pantalla, los UART de las tarjetas la protección de la tarjeta de la Pi y la instalación de actualizaciones. `tests/net/update_server.py` hace de GitHub para probarlas en QEMU. `tests/net/web_test.py` prueba la página web de un emulador en marcha.
+`tests/host/run_tests.sh` pasa las pruebas en un PC: la caché del disco, los dibujantes, el reloj, la sincronización con la pantalla, el camino rápido del procesador, los UART de las tarjetas, la protección de la tarjeta de la Pi y la instalación de actualizaciones. `tests/net/update_server.py` hace de GitHub para probarlas en QEMU. `tests/net/web_test.py` prueba la página web de un emulador en marcha.
 
 ## Cómo funciona
 
 | Núcleo | Trabajo |
 |---|---|
 | 0 | USB, menú, tarjeta SD, red y salida de sonido |
-| 1 | el X16: procesador, chips y sonido |
-| 2 y 3 | el dibujo: cada uno repite lo que el X16 le manda a VERA y dibuja la mitad de las líneas |
+| 1 | el X16: procesador y chips |
+| 2 | el dibujo: repite lo que el X16 le manda a VERA y dibuja cinco de cada ocho bandas de líneas |
+| 3 | el dibujo de las otras tres, y el sonido |
 
 Más en [`docs/PORTING.md`](docs/PORTING.md) (en inglés), con los cambios respecto a x16-emulator. Notas de trabajo: [`PROGRESO.md`](PROGRESO.md).
 
@@ -111,7 +112,6 @@ Más en [`docs/PORTING.md`](docs/PORTING.md) (en inglés), con los cambios respe
 - No están portados de x16-emulator: depurador, captura en GIF y WAV, sistema de ficheros del anfitrión y capturas de pantalla.
 - La entrada MIDI funciona solo con un aparato USB.
 - Los modos entrelazado y NTSC de VERA están poco probados.
-- La interrupción de un temporizador puede llegar hasta 3 µs tarde.
 - El modo HDMI, la red, la salida de sonido y el tamaño de la caché del disco cambian al reiniciar la Pi (el menú lo avisa).
 
 ## Asistencia de IA y recursos

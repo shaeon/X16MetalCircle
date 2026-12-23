@@ -237,6 +237,8 @@ private:
 	uint8_t m_key_state;                   // current key state: on or off (bit 0)
 	uint8_t m_keyon_live;                  // live key on state (bit 0 = direct, bit 1 = rhythm, bit 2 = CSM)
 	opdata_cache m_cache;                  // cached values for performance
+	int32_t m_pm_last;                     // [x16metal] PM value of the phase step below
+	uint32_t m_pm_step;                    // [x16metal] (the LFO moves much slower than the samples)
 	RegisterType &m_regs;                  // direct reference to registers
 	fm_engine_base<RegisterType> &m_owner; // reference to the owning engine
 };

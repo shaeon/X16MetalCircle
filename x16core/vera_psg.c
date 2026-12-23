@@ -3,6 +3,7 @@
 // All rights reserved. License: 2-clause BSD
 
 #include "vera_psg.h"
+#include "sound_model.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -37,16 +38,20 @@ static uint16_t volume_lut[64] = {
 };
 
 static uint16_t noise_state;
+static uint32_t used;
+static void lfsr_init(void);
 
 void
-psg_reset(void)
+snd_psg_reset(void)
 {
 	memset(channels, 0, sizeof(channels));
 	noise_state = 1;
+	used = 0;
+	lfsr_init();
 }
 
 void
-psg_writereg(uint8_t reg, uint8_t val)
+snd_psg_writereg(uint8_t reg, uint8_t val)
 {
 	reg &= 0x3f;
 
@@ -60,6 +65,7 @@ psg_writereg(uint8_t reg, uint8_t val)
 			channels[ch].right  = (val & 0x80) != 0;
 			channels[ch].left   = (val & 0x40) != 0;
 			channels[ch].volume = volume_lut[val & 0x3F];
+			used |= 1u << ch;
 			break;
 		}
 		case 3: {
@@ -70,31 +76,62 @@ psg_writereg(uint8_t reg, uint8_t val)
 	}
 }
 
+/* [x16metal] The noise generator advances 16 times per sample, once per channel. Nobody looks at
+ * it except a channel in use that ends a period, so all 16 go in one step (it is linear: two
+ * tables), and the channels that are off are not visited at all. Same samples as before. */
+static uint16_t lfsr16[2][256];
+/* 'used': channels with a side on, or that still have to go back to phase 0 */
+
+static inline uint16_t
+lfsr_next(uint16_t n)
+{
+	return (uint16_t)((n << 1) | (((n >> 1) ^ (n >> 2) ^ (n >> 4) ^ (n >> 15)) & 1));
+}
+
+static void
+lfsr_init(void)
+{
+	for (unsigned b = 0; b < 2; b++) {
+		for (unsigned v = 0; v < 256; v++) {
+			uint16_t n = (uint16_t)(v << (8 * b));
+			for (int i = 0; i < 16; i++) n = lfsr_next(n);
+			lfsr16[b][v] = n;
+		}
+	}
+}
+
+static inline uint16_t
+lfsr_at(uint16_t n, int i)                /* as channel i sees it */
+{
+	for (; i >= 0; i--) n = lfsr_next(n);
+	return n;
+}
+
 static void
 render(int16_t *left, int16_t *right)
 {
 	int16_t l = 0;
 	int16_t r = 0;
 
-	for (int i = 0; i < 16; i++) {
-		// In FPGA implementation, noise values are generated every system clock and
-		// the channel update is run sequentially. So, even if both two channels are
-		// fetching a noise value in the same sample, they should have different values
-		noise_state = (noise_state << 1) | (((noise_state >> 1) ^ (noise_state >> 2) ^ (noise_state >> 4) ^ (noise_state >> 15)) & 1);
-
+	for (uint32_t m = used; m; m &= m - 1) {
+		int i = __builtin_ctz(m);
 		struct channel *ch = &channels[i];
 
 		uint32_t new_phase = (ch->left || ch->right) ? ((ch->phase + ch->freq) & 0x1FFFF) : 0;
 		if ((ch->phase & 0x10000) && !(new_phase & 0x10000)) {
-			ch->noiseval = (noise_state >> 1) & 0x3F;
+			ch->noiseval = (lfsr_at(noise_state, i) >> 1) & 0x3F;
 		}
 		ch->phase = new_phase;
+		if (!ch->left && !ch->right) {
+			used &= ~(1u << i);
+			continue;
+		}
 
 		uint32_t v = 0;
 		switch (ch->waveform) {
 			case WF_PULSE: v = ((ch->phase >> 10) > ch->pw) ? 0 : 0x3F; break;
-    		case WF_SAWTOOTH: v = (ch->phase >> 11) ^ ((ch->pw ^ 0x3f) & 0x3f); break;
-			case WF_TRIANGLE: v = ((ch->phase & 0x10000) ? (~(ch->phase >> 10) & 0x3F) : ((ch->phase >> 10) & 0x3F)) ^ ((ch->pw ^ 0x3f) & 0x3f); break;		
+			case WF_SAWTOOTH: v = (ch->phase >> 11) ^ ((ch->pw ^ 0x3f) & 0x3f); break;
+			case WF_TRIANGLE: v = ((ch->phase & 0x10000) ? (~(ch->phase >> 10) & 0x3F) : ((ch->phase >> 10) & 0x3F)) ^ ((ch->pw ^ 0x3f) & 0x3f); break;
 			case WF_NOISE: v = ch->noiseval; break;
 		}
 		int16_t sv = (v ^ 0x20);
@@ -111,13 +148,14 @@ render(int16_t *left, int16_t *right)
 			r += val >> 3;
 		}
 	}
+	noise_state = lfsr16[0][noise_state & 0xff] ^ lfsr16[1][noise_state >> 8];
 
 	*left  = l;
 	*right = r;
 }
 
 void
-psg_render(int16_t *buf, unsigned num_samples)
+snd_psg_render(int16_t *buf, unsigned num_samples)
 {
 	while (num_samples--) {
 		render(&buf[0], &buf[1]);

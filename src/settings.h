@@ -32,6 +32,7 @@ struct TSettings {
 	int      video_mode;      /* 640x480@60 either way: 0 = 4:3, 1 = 16:9 (AVI InfoFrame aspect bits) */
 	int      hdmi_mode;       /* 0 = 640x480, see g_hdmi_modes                 */
 	int      sharp;           /* how the GPU scales: 0 = sharp, 1 = soft, 2 = very soft */
+	int      fb_fast;         /* write combining in the frame buffer; only here, in case of trouble */
 	int      int_scale;       /* whole scale factor, with a black frame        */
 	int      sync_video;      /* one X16 frame per refresh of the display (0.8 % faster), or exact speed */
 	int      scanlines;       /* 0 = none, 1 = soft, 2 = strong                */

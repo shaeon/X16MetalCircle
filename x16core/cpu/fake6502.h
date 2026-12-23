@@ -9,6 +9,7 @@
 
 extern void reset6502(bool c816);
 extern void step6502();
+extern unsigned fast6502(uint32_t end);      /* [x16metal] see cpu_fast.inc */
 extern void exec6502(uint32_t tickcount);
 extern void irq6502();
 extern void nmi6502();

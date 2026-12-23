@@ -46,6 +46,11 @@ echo "PASS: YM idle skip"
 g++ -O1 -w -I$R/tests/host/stubs -I$R/src $R/tests/host/test_avi.cpp $R/src/hdmi_aspect.cpp -o avi_test
 ./avi_test
 
+# the fast path of the 65C02 against the ordinary one
+gcc -std=gnu11 -O1 -w -I$R/shim -I$R/x16core -I$R/x16core/cpu -I$R/src -c $R/tests/host/test_cpu.c -o cpu1.o
+gcc -w -c $R/tests/host/test_cpu_stubs.c -o cpu2.o && gcc cpu1.o cpu2.o -o cpu_test
+./cpu_test 8000 | grep -a "^PASS\|^FAIL\|^run" | tee cpu.log; grep -q ^PASS cpu.log
+
 # clock governor
 gcc -std=gnu11 -O1 -Wall -I$R/src $R/tests/host/test_governor.c $R/src/governor.c -o gov_test
 ./gov_test && echo "PASS: clock governor"

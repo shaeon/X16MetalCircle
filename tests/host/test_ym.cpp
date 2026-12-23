@@ -8,12 +8,16 @@ extern "C" {
 void YM_Create(int); void YM_init(int, int);
 void YM_stream_update(uint16_t *, uint32_t);
 void YM_write_reg(uint8_t, uint8_t);
+void snd_ym_write(uint8_t, uint8_t);
+void ym_model_step(uint32_t);
+void sound_journal_ym(uint8_t r, uint8_t v) { snd_ym_write(r, v); }      /* (in the emulator, through the journal) */
 }
 static std::vector<int16_t> out;
 static void run(uint32_t n)
 {
 	std::vector<int16_t> b(n * 2);
 	YM_stream_update((uint16_t *) b.data(), n);
+	ym_model_step(n);
 	out.insert(out.end(), b.begin(), b.end());
 }
 static void wr(uint8_t r, uint8_t v) { YM_write_reg(r, v); run(16); }   // 16 samples clear the busy flag

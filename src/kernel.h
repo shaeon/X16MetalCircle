@@ -132,6 +132,7 @@ private:
 	bool            m_bResting;         /* menu open: clock at the minimum */
 	bool            m_bUpdating;        /* ...except while an update is on its way */
 	bool            m_bUpdateAsked;
+	unsigned m_nPasses = 0, m_nPassMax = 0, m_nPassSlow = 0;   /* of the loop of core 0, for temp.csv */
 	int             m_nBootMode;        /* HDMI mode that the Pi started with */
 	unsigned        m_nTemp;
 	unsigned        m_nLoad[3];         /* %: machine core, renderers */

@@ -15,9 +15,20 @@ Files not listed are byte-identical to x16-emulator `15ebcbb`. The port scripts 
 ## Dual-VERA journal
 The machine core keeps the real VERA state (registers, IRQs, sprite collisions). Every VERA bus write, every side-effecting read
 and every batched time step is appended to a lock-free ring (`src/vera_journal.h`). Each renderer core runs an identical replica
-(`x16core/video_render.c`, the second renderer is a symbol-renamed copy: `tools/dup_replica.sh`) and renders lines `(y/4) % 2 == index`.
+(`x16core/video_render.c`, the second renderer is a symbol-renamed copy: `tools/dup_replica.sh`) and renders its bands of 8 lines (`vr_band_is_mine`, 5 of every 8 for the first one).
+The second one also makes the sound: the machine core keeps only what a program can read (`x16core/sound_model.c`).
+If they fall more than two frames behind, the next frame is not drawn (`VJ_DROP`), so that the X16 and its sound keep their speed.
 Because the replicas execute exactly the same operations in the same order, raster effects are reproduced. Pages are shown only when
 both renderers released them (`src/display.cpp`), so there is no tearing.
+
+## The machine core
+`fast6502()` (`x16core/cpu_fast.inc`, written by `tools/cpu/gen_fast.py`) runs the usual instructions of the 65C02 on ordinary memory; the rest
+goes through `step6502()`. `tests/host/test_cpu.c` compares both. The devices step only where something can happen by itself (`plan_batch()`
+in `machine.c`: end of a line, VIA timers, sound) or before an access to them. With `-DBATCH_TEST` they step after each instruction, as a reference.
+
+## Frame buffer memory
+Circle maps it as device memory. `src/fbmem.c` changes its pages to normal non-cacheable, so that stores are joined in bursts
+(`fb_fast=0` in `x16.cfg` leaves it as it was). The heading of `x16/temp.csv` has the time to copy a frame both ways.
 
 ## Cores and SD access
 FatFs is not re-entrant, so only core 0 touches the SD card. The machine core asks for data through memory hand-over
@@ -34,7 +45,7 @@ FatFs is not re-entrant, so only core 0 touches the SD card. The machine core as
   if any core fails, `x16_wfe_ok` stays 0 and all waits spin as before. UART log: `idle mode: WFE sleep` or `spin`.
 * **YM2151 idle skip** (`ymglue.cpp`): while no channel is keyed on and the output has been exactly 0 for 16384 samples, synthesis is skipped
   (timers and busy flag still advance). `tests/host/test_ym.cpp` shows the output is identical to the reference.
-* **Temperature guard** (`kernel.cpp`): every 2 s `CCPUThrottle::GetTemperature()`; at the limit the CPU goes to `CPUSpeedLow`, 5 °C below it back to maximum.
+* **Temperature guard** (`kernel.cpp`): every 2 s `CCPUThrottle::GetTemperature()`; at the limit the CPU goes to `CPUSpeedLow`, 3 °C below it it goes up again.
 
 ## Test 3
 * **Files**: `src/menu.cpp`, `input.cpp`, `settings.cpp` (menu); `cardguard.c` (the Pi's card as the X16's disk); `net/` (network, web, modem);

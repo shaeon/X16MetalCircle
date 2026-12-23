@@ -175,7 +175,7 @@ via_step(via_t *via, unsigned clocks)
 				// special, -1 state
 				cnt = 0xffff;
 				via->timer1_m1 = true;
-				tclk_s = 1;
+				tclk_s = tclk;                /* [x16metal] was 1: the clocks down to 0 were counted twice */
 			} else {
 				reload = (((uint32_t)via->registers[7] << 8) | via->registers[6]);
 				tclk_s = cnt + reload + 2;
@@ -317,6 +317,22 @@ via1_step(unsigned clocks)
 {
 	via_step(&via[0], clocks);
 }
+
+/* [x16metal] how many clocks until a timer that runs gets to its end */
+static unsigned
+via_next_event(const via_t *via)
+{
+	unsigned n = ~0u;
+	if (via->timer_running[0]) {
+		n = (via->timer1_m1 ? ((unsigned)via->registers[7] << 8 | via->registers[6]) + 1 : via->timer_count[0]) + 1;
+	}
+	if (via->timer_running[1] && !(via->registers[11] & 0x20) && via->timer_count[1] + 1 < n) {
+		n = via->timer_count[1] + 1;
+	}
+	return n;
+}
+unsigned via1_next_event(void) { return via_next_event(&via[0]); }
+unsigned via2_next_event(void) { return via_next_event(&via[1]); }
 
 bool
 via1_irq()

@@ -24,6 +24,7 @@
 
 extern "C" {
 #include "machine.h"
+#include "fbmem.h"
 #include "framesync.h"
 #include "audio.h"
 #include "platform.h"
@@ -49,6 +50,7 @@ extern const unsigned char x16_rom_end[];
 
 void CX16Cores::Run(unsigned nCore)
 {
+	fbmem_core();
 	x16_core_selftest(nCore);       /* is WFE sleeping safe? waits for core 0's verdict */
 	switch (nCore) {
 	case 1: machine_run(); break;
@@ -257,13 +259,15 @@ void CKernel::LogHeat(unsigned nSeconds)
 	if (n > sizeof m_LogText - 200) {
 		return;                           /* full: the X16 has had the card for a long time */
 	}
-	snprintf(m_LogText + n, sizeof m_LogText - n, "%u;%u;%u;%u;%u;%u;%u;%u;%s;%s;0x%X;%u;%u;%u;%u\n",
+	snprintf(m_LogText + n, sizeof m_LogText - n, "%u;%u;%u;%u;%u;%u;%u;%u;%s;%s;0x%X;%u;%u;%u;%u;%u;%u;%u;%u;%s;%d%s;%u;%u\n",
 	         nSeconds, m_nTemp, m_nMHz, m_nLoad[0], m_nLoad[1], m_nLoad[2], m_nLate, m_pDisplay->Completed(),
 	         machine_is_paused() ? "menu" : machine_warping() ? "warp" : "run",
 	         m_Settings.clock_mode == GOV_AUTO ? "auto" : m_Settings.clock_mode == GOV_MIN ? "min" : "max",
 	         (unsigned) Throttled.nValue, m_pDisplay->Repeated(), (unsigned) (framesync_period_ns() / 1000),
-	         (unsigned) under, (unsigned) over);
+	         (unsigned) under, (unsigned) over, machine_take_dropped(), m_nPasses, m_nPassMax / 1000, m_nPassSlow / 1000,
+	         !m_Net.IsRunning() ? "no" : m_Net.IsWiFi() ? "wifi" : "cable", m_nBootMode, m_Settings.int_scale ? "i" : "", (unsigned) render_core_take_copy(0), (unsigned) render_core_take_copy(1));
 	m_nLate = 0;
+	m_nPasses = m_nPassMax = m_nPassSlow = 0;
 	/* Writing holds up this core, which also flips the pages: after a minute, wait
 	 * for a moment when the picture hardly moves (10 minutes at most). */
 	unsigned drawn = m_pDisplay->Completed() - m_nLogDrawn;
@@ -413,7 +417,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		              mi->GetClockRate(CLOCK_ID_CORE) / 1000000, mi->GetClockRate(CLOCK_ID_EMMC) / 1000000);
 	}
 	plat_boot_log("mode %d, sharp %d, whole scale %d", m_Settings.hdmi_mode, m_Settings.sharp, m_Settings.int_scale);
-	m_pDisplay = new CX16Display(2, m_Settings.int_scale && m_Settings.hdmi_mode);
+	m_pDisplay = new CX16Display(2, m_Settings.int_scale && m_Settings.hdmi_mode, m_Settings.fb_fast != 0);
 	if (!m_pDisplay->Initialize()) {
 		Fatal("frame buffer init failed");
 		return ShutdownHalt;
@@ -533,9 +537,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	m_Logger.Write("X16MetalCircle", LogNotice, "ARM clock %u-%u MHz, now %u MHz, SoC at %u C",
 	               m_Governor.min, m_Governor.max, m_nMHz, m_nTemp);
 	snprintf(m_LogText, sizeof m_LogText,
-	         "# X16MetalCircle " X16METAL_VERSION ", Pi %u, clock %u-%u MHz, limit %u C\n"
-	         "seconds;temp C;MHz;machine %%;render0 %%;render1 %%;late frames;frames drawn;state;clock mode;throttled;repeated frames;frame us;sound gaps;sound skips\n",
-	         (unsigned) RASPPI, m_Governor.min, m_Governor.max, m_Settings.therm_limit);
+	         "# X16MetalCircle " X16METAL_VERSION ", Pi %u, clock %u-%u MHz, limit %u C, a frame is copied in %u us (%u in device memory)\n"
+	         "seconds;temp C;MHz;machine %%;render0 %%;render1 %%;late frames;frames drawn;state;clock mode;throttled;repeated frames;frame us;sound gaps;sound skips;not drawn;core 0 passes;longest ms;ms in slow passes;net;HDMI;copy0 us;copy1 us\n",
+	         (unsigned) RASPPI, m_Governor.min, m_Governor.max, m_Settings.therm_limit, d->CopyTime(1), d->CopyTime(0));
 
 	if (trying) {
 		m_pMenu->ConfirmDisplay(mark.mode, mark.int_scale);
@@ -546,7 +550,16 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	}
 	unsigned tickPoll = CTimer::Get()->GetTicks(), tickAspect = tickPoll;
 	m_nTickLoad = m_nTickTherm = m_nTickLog = tickPoll;
+	u64 nPassStart = plat_micros();
 	for (;;) {
+		{                                    /* how long this core takes to go round: it flips the pages */
+			u64 t = plat_micros();
+			unsigned us = (unsigned) (t - nPassStart);
+			nPassStart = t;
+			m_nPasses++;
+			if (us > m_nPassMax) m_nPassMax = us;
+			if (us > 5000) m_nPassSlow += us;
+		}
 		bool did = machine_service_io();
 		d->Poll();                                           /* show finished frames at once */
 		m_MIDI.Poll();

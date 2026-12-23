@@ -82,7 +82,7 @@ void governor_temperature(governor_t *g, unsigned temp, unsigned limit)
 	} else if (temp >= limit) {
 		unsigned from = g->cap < g->cur ? g->cap : g->cur;
 		g->cap = from >= g->min + GOV_STEP ? from - GOV_STEP : g->min;
-	} else if (temp + 5 <= limit && g->cap < g->max) {
+	} else if (temp + 3 <= limit && g->cap < g->max) {
 		g->cap = g->cap + GOV_STEP < g->max ? g->cap + GOV_STEP : g->max;
 	}
 }

@@ -40,7 +40,11 @@ enum {
 	VJ_VRAM  = 4,  /* w: value (bits 12-19), x = vram address (direct write) */
 	VJ_RESET = 5,  /* x = MHZ                                                */
 	VJ_WARP  = 6,  /* x = warp_mode (0/1)                                    */
-	VJ_QUIT  = 7   /* consumers return                                       */
+	VJ_QUIT  = 7,  /* consumers return                                       */
+	VJ_DROP  = 8,  /* the next frame is not drawn (the renderers are behind)  */
+	/* for the sound core only */
+	VJ_YM    = 9,  /* w: register (bits 4-11), value (bits 12-19)             */
+	VJ_MIDI  = 10  /* w: UART (bits 4-9), byte (bits 12-19); UART 63 = reset  */
 };
 
 typedef struct {

@@ -19,13 +19,14 @@ public:
 private:
 	enum { QUEUE = 8, REPORT = 20, BUF = 64 };
 	void SendFn(void);
+	void Listen(void);
 	int  SendReport(const u8 *pReport);
 	boolean StartRead(void);
 	static void Completion(CUSBRequest *pURB, void *pParam, void *pContext);
 
 	CUSBKeyboardDevice *volatile m_pKeyboard;       /* only on a Unifying receiver */
 	bool m_bOn, m_bRestore;
-	volatile bool m_bResend;
+	volatile bool m_bResend, m_bListening;
 	volatile unsigned m_nLastReport;
 	u8 m_nDevice;
 	volatile unsigned m_nTries;

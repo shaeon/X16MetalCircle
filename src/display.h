@@ -12,7 +12,7 @@ public:
 	enum { W = 640, H = 480, PAGES = 4 };
 
 	/* nIntScale: the largest whole scale factor that fits, the rest of the screen black */
-	CX16Display(unsigned nRenderers, boolean bIntScale);
+	CX16Display(unsigned nRenderers, boolean bIntScale = FALSE, boolean bCombine = TRUE);
 	boolean Initialize(void);
 	static CX16Display *Get(void) { return s_pThis; }
 
@@ -21,6 +21,8 @@ public:
 	void ReleasePage(unsigned renderer, unsigned seq);
 
 	/* core 0 */
+	/* us to copy a frame: 0 as Circle gives the memory, 1 as it is used */
+	unsigned CopyTime(unsigned n) const { return m_nCopyUs[n & 1]; }
 	void Poll(void);                     /* flip to the next finished frame when it is time */
 	void SyncToDisplay(void);            /* measure the refresh (half a second)       */
 	void SyncOff(void);
@@ -52,6 +54,9 @@ private:
 	int m_nX, m_nY;               /* where the picture is in it */
 	int m_nStep;                  /* lines from one page to the next */
 	boolean m_bIntScale;
+	boolean m_bCombine;           /* its memory as write combining (fbmem.h) */
+	unsigned m_nCopyUs[2];
+	unsigned TimeCopy(void);
 	CBcmFrameBuffer *m_pFB;
 	CCharGenerator m_Font;
 	u8 *m_pBase;

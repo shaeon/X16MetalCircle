@@ -335,8 +335,8 @@ write6502(uint16_t address, uint8_t bank, uint8_t value)
 	if (address < 0x9f00) { // RAM
 		RAM[address] = value;
 	} else if (address < 0xa000) { // I/O
-		if (address != 0x9f23 && address != 0x9f24) {
-			machine_sync_devices(); // x16metal (VERA DATA0/1 excepted)
+		if ((address != 0x9f23 && address != 0x9f24) || video_data_is_timed(address - 0x9f23)) {
+			machine_sync_devices(); // x16metal (VERA DATA0/1 excepted, unless the moment matters)
 		}
 		if (address >= 0x9fa0) {
 			// slow IO5-7 range

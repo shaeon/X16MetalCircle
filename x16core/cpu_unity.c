@@ -10,3 +10,4 @@
 #include "memory.c"
 #define brk fake6502_brk   /* fake6502 has a static brk(); libc declares another one */
 #include "cpu/fake6502.c"
+#include "cpu_fast.inc"

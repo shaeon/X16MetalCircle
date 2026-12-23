@@ -3,6 +3,7 @@
 // All rights reserved. License: 2-clause BSD
 
 #include "vera_pcm.h"
+#include "sound_model.h"      /* [x16metal] this makes the samples; what can be read is in sound_model.c */
 #include <stdio.h>
 
 static uint8_t  fifo[4096 - 1]; // Actual hardware FIFO is 4kB, but you can only use 4095 bytes.
@@ -27,7 +28,7 @@ fifo_reset(void)
 }
 
 void
-pcm_reset(void)
+snd_pcm_reset(void)
 {
 	fifo_reset();
 	ctrl  = 0;
@@ -38,7 +39,7 @@ pcm_reset(void)
 }
 
 void
-pcm_write_ctrl(uint8_t val)
+snd_pcm_write_ctrl(uint8_t val)
 {
 	if (val & 0x80) {
 		fifo_reset();
@@ -46,33 +47,14 @@ pcm_write_ctrl(uint8_t val)
 	ctrl = val & 0x3F;
 }
 
-uint8_t
-pcm_read_ctrl(void)
-{
-	uint8_t result = ctrl;
-	if (fifo_cnt == sizeof(fifo)) {
-		result |= 0x80;
-	}
-	if (fifo_cnt == 0) {
-		result |= 0x40;
-	}
-	return result;
-}
-
 void
-pcm_write_rate(uint8_t val)
+snd_pcm_write_rate(uint8_t val)
 {
 	rate = val;
 }
 
-uint8_t
-pcm_read_rate(void)
-{
-	return rate;
-}
-
 void
-pcm_write_fifo(uint8_t val)
+snd_pcm_write_fifo(uint8_t val)
 {
 	if (fifo_cnt < sizeof(fifo)) {
 		fifo[fifo_wridx++] = val;
@@ -98,14 +80,8 @@ read_fifo()
 	return result;
 }
 
-bool
-pcm_is_fifo_almost_empty(void)
-{
-	return fifo_cnt < 1024;
-}
-
 void
-pcm_render(int16_t *buf, unsigned num_samples)
+snd_pcm_render(int16_t *buf, unsigned num_samples)
 {
 	while (num_samples--) {
 		uint8_t old_phase = phase;

@@ -37,7 +37,7 @@
 static const char From[] = "k400";
 
 CLogitechFn::CLogitechFn(void)
-:	m_pKeyboard(0), m_bOn(false), m_bRestore(false), m_bResend(false), m_nLastReport(0), m_nDevice(1), m_nTries(0),
+:	m_pKeyboard(0), m_bOn(false), m_bRestore(false), m_bResend(false), m_bListening(false), m_nLastReport(0), m_nDevice(1), m_nTries(0),
 	m_nRetryAt(0), m_nGen(0), m_nErrors(0), m_pEndpoint(0), m_pBuffer(0), m_nIn(0), m_nOut(0)
 {
 }
@@ -46,7 +46,7 @@ void CLogitechFn::Detach(void)
 {
 	m_pKeyboard = 0;
 	m_nGen++;                                 /* (its read stops) */
-	m_bResend = false;
+	m_bResend = m_bListening = false;
 	m_nRetryAt = 0;
 }
 
@@ -95,7 +95,16 @@ void CLogitechFn::Attach(CUSBKeyboardDevice *pKeyboard)
 		m_pEndpoint = 0;
 		return;
 	}
-	StartRead();
+	Listen();
+}
+
+/* Reading keeps the USB busy all the time: only with the setting on */
+void CLogitechFn::Listen(void)
+{
+	if (!m_bOn || m_bListening || !m_pEndpoint) {
+		return;
+	}
+	m_bListening = StartRead();
 	static const u8 NOTIFY[7] = { 0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00 };
 	SendReport(NOTIFY);
 }
@@ -129,8 +138,13 @@ void CLogitechFn::Completion(CUSBRequest *pURB, void *pParam, void *pContext)
 	if (gen != t->m_nGen || !t->m_pKeyboard) {
 		return;                           /* removed */
 	}
+	if (!t->m_bOn) {
+		t->m_bListening = false;
+		return;
+	}
 	if (!ok) {
 		if (++t->m_nErrors >= 3) {
+			t->m_bListening = false;
 			return;
 		}
 	} else {
@@ -174,6 +188,7 @@ void CLogitechFn::Poll(void)
 	}
 	if (m_bResend) {
 		m_bResend = false;
+		Listen();
 		if (m_bOn || m_bRestore) {
 			SendFn();
 		}

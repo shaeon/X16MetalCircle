@@ -33,8 +33,8 @@ int main(void)
 	check("too hot: one step down each time", g.cur == 900);
 	for (int i = 0; i < 20; i++) governor_temperature(&g, 80, 75);
 	check("never below the minimum", run(&g, 1100, 5, GOV_AUTO, 0) == 600);
-	governor_temperature(&g, 72, 75);
-	check("no change inside the 5 C margin", g.cap == 600);
+	governor_temperature(&g, 73, 75);
+	check("no change inside the 3 C margin", g.cap == 600);
 	for (int i = 0; i < 10; i++) governor_temperature(&g, 65, 75);
 	check("cool again: limit removed", g.cap == 1200);
 	governor_init(&g, 600, 1400);

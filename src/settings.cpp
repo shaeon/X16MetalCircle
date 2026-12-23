@@ -38,7 +38,7 @@ static const TKey KEYS[] = {
 	NUM(fast_load, 0, 1, 1), NUM(run_prg, 0, 1, 1), NUM(cache_mb, 8, 600, 256),
 	NUM(ram_banks, 1, 256, 64), NUM(keymap, 0, 27, 0), NUM(k400_fn, 0, 1, 0), NUM(cpu816, 0, 1, 0),
 	NUM(midline, 0, 1, 0), NUM(ym_irq, 0, 1, 0),
-	NUM(video_mode, 0, 1, 0), NUM(hdmi_mode, 0, HDMI_MODES - 1, 0), NUM(sharp, 0, 2, 0), NUM(int_scale, 0, 1, 0),
+	NUM(video_mode, 0, 1, 0), NUM(hdmi_mode, 0, HDMI_MODES - 1, 0), NUM(sharp, 0, 2, 0), NUM(int_scale, 0, 1, 0), NUM(fb_fast, 0, 1, 1),
 	NUM(sync_video, 0, 1, 1), NUM(scanlines, 0, 2, 0),
 	NUM(hdmi_audio, 0, 1, 1), NUM(volume, 0, 100, 100),
 	PORT(1), PORT(2), PORT(3), PORT(4),
@@ -47,7 +47,7 @@ static const TKey KEYS[] = {
 	NUM(web_protect, 0, 1, 1), NUM(web_config, 0, 1, 1), NUM(web_edit, 0, 1, 1), NUM(web_log, 0, 1, 0), NUM(tcp_win, 10, 44, 10),
 	NUM(midi_addr, 0, 0x9ff0, 0x9f60), NUM(midi_out, 0, 2, 0), NUM(midi_volume, 0, 100, 70), STR(sf2, "SD:/x16/gm.sf2"),
 	NUM(ser_addr, 0, 0x9ff0, 0x9fe0),
-	NUM(therm_limit, 0, 84, 75), NUM(clock_mode, 0, 2, 0), NUM(therm_log, 0, 1, 0), NUM(upd_boot, 0, 1, 0),
+	NUM(therm_limit, 0, 84, 80), NUM(clock_mode, 0, 2, 0), NUM(therm_log, 0, 1, 0), NUM(upd_boot, 0, 1, 0),
 };
 #define NKEYS (sizeof KEYS / sizeof KEYS[0])
 
@@ -115,7 +115,7 @@ void SettingsLoad(TSettings *s, const char *path)
 		}
 		line = next;
 	}
-	if (s->therm_limit && s->therm_limit < 50) s->therm_limit = 75;
+	if (s->therm_limit && s->therm_limit < 50) s->therm_limit = 80;
 	if (!strcmp(s->hostname, "x16metal")) strcpy(s->hostname, "x16metalcircle");      /* the old name as shipped */
 	s->midi_addr &= 0xfff0;
 	s->ser_addr &= 0xfff0;

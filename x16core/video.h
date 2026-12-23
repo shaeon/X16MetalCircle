@@ -17,6 +17,8 @@ bool video_frame_was_rendered(void);
 void video_reset(void);
 bool video_step(float mhz, float steps, bool midline);
 bool video_get_irq_out(void);
+unsigned video_next_event(float mhz);
+bool video_data_is_timed(uint8_t port);
 void video_save(SDL_RWops *f);
 uint8_t video_read(uint8_t reg, bool debugOn);
 void video_write(uint8_t reg, uint8_t value);

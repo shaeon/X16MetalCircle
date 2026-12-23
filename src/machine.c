@@ -8,8 +8,9 @@
  *    VIA/VERA/audio/I2C/RTC are advanced by the accumulated clock count.  A hook
  *    in memory.c catches up the devices before every I/O-page ($9Fxx) access, so
  *    software sees exactly the state it would see with per-instruction stepping.
- *    Only the *delivery* of an IRQ that rises purely through the passage of time
- *    can be late (by under BATCH_MAX CPU clocks, i.e. about 3 us at 8 MHz).
+ *    A batch ends where something can happen by itself (the end of a line, a
+ *    timer of a VIA, the sound), so an IRQ arrives at the same instruction too.
+ *    With the YM2151's IRQ or an expansion card, every BATCH_EXTRAS clocks.
  *  - the VERA is split: this core keeps the register/IRQ/sprite-collision state
  *    ("MAIN" role) and journals every VERA event to a lock-free ring; renderer
  *    replicas on cores 2 and 3 replay it and draw their share of the lines.
@@ -35,6 +36,7 @@
 #include "i2c.h"
 #include "rtc.h"
 #include "framesync.h"
+#include "sound_model.h"
 #include "smc.h"
 #include "sdcard.h"
 #include "keyboard.h"
@@ -456,6 +458,19 @@ void vera_main_hook_write(uint8_t reg, uint8_t value)
 		vj_push_write(&g_prod, reg, value);
 	}
 }
+void sound_journal_ym(uint8_t reg, uint8_t value)
+{
+	if (g_have_renderers) {
+		vj_push(&g_prod, VJ_YM | (uint32_t)reg << 4 | (uint32_t)value << 12, 0);
+	}
+}
+void sound_journal_midi(unsigned uart, uint8_t byte)
+{
+	if (g_have_renderers) {
+		vj_push(&g_prod, VJ_MIDI | uart << 4 | (uint32_t)byte << 12, 0);
+	}
+}
+void sound_journal_midi_reset(void) { sound_journal_midi(63, 0); }
 void vera_main_hook_read(uint8_t reg)
 {
 	if (g_have_renderers) {
@@ -527,7 +542,8 @@ static void machine_reset_all(void)
 /* ------------------------------------------------------------------ */
 /* batched device stepping                                             */
 /* ------------------------------------------------------------------ */
-#define BATCH_MAX 24u
+#define BATCH_EXTRAS 24u
+static uint32_t g_batch = 1;   /* clocks that the CPU can run from g_old_ticks before the next step */
 static bool g_new_frame;       /* a frame finished during a device step       */
 static bool g_irq_line;
 static bool g_io_touched;
@@ -554,6 +570,24 @@ static __attribute__((noinline)) void step_extras(uint32_t clocks)
 static inline bool compute_irq(void)
 {
 	return video_get_irq_out() || via1_irq() || (has_via2 && via2_irq()) || (__builtin_expect(g_extras, 0) && extras_irq());
+}
+
+static inline void plan_batch(void)
+{
+	uint32_t n = video_next_event(MHZ), m = via1_next_event();
+	n = m < n ? m : n;
+	m = audio_next_event();
+	n = m < n ? m : n;
+	if (has_via2 && (m = via2_next_event()) < n) {
+		n = m;
+	}
+	if (__builtin_expect(g_extras || has_serial, 0) && n > BATCH_EXTRAS) {
+		n = BATCH_EXTRAS;
+	}
+#ifdef BATCH_TEST                         /* the reference of the tests: a step after each instruction */
+	n = 1;
+#endif
+	g_batch = n;
 }
 
 static void step_devices(uint32_t clocks)
@@ -693,6 +727,27 @@ static void update_warp(void)
 	}
 }
 
+/* The renderers are more than two frames behind (too hot, too much to draw, or the screen does not
+ * flip): the next frame is not drawn. Better to lose some pictures than to slow down the X16 and
+ * its sound, which is what a full journal does. */
+static uint32_t g_ends[2];                /* where the last two frames end in the journal */
+static uint32_t g_dropped;
+unsigned machine_take_dropped(void) { return __atomic_exchange_n(&g_dropped, 0, __ATOMIC_RELAXED); }
+
+static void drop_if_behind(void)
+{
+	if (!warp_mode && g_frames > 4) {
+		uint32_t lag = g_prod.head - vj_min_tail(g_ring), two = g_prod.head - g_ends[0];
+		if (lag > two + 256) {            /* (the renderers tell where they are every 256 events) */
+			vj_push(&g_prod, VJ_DROP, 0);
+			vj_publish(&g_prod);
+			__atomic_fetch_add(&g_dropped, 1, __ATOMIC_RELAXED);
+		}
+	}
+	g_ends[0] = g_ends[1];
+	g_ends[1] = g_prod.head;
+}
+
 /* returns true if the machine should keep running */
 static bool frame_boundary(void)
 {
@@ -700,6 +755,7 @@ static bool frame_boundary(void)
 	if (g_have_renderers) {
 		vj_flush_step(&g_prod);
 		vj_publish(&g_prod);
+		drop_if_behind();
 	}
 	if (!warp_mode) {
 		uint64_t now = plat_micros();
@@ -749,8 +805,6 @@ static bool frame_boundary(void)
 	}
 	if (!warp_mode) {
 		g_deadline = framesync_deadline(g_deadline);
-		audio_set_speed((uint32_t)((uint64_t)FS_FREE_NS * 100000 / framesync_period_ns()));
-		audio_servo();
 		uint64_t now = plat_micros();
 		if (now + 50000 < g_deadline + 0) {
 			g_deadline = now;                    /* clock jumped back */
@@ -826,10 +880,19 @@ void machine_run(void)
 	uint32_t irq_line = 0;
 	(void)irq_line;
 	g_irq_line = false;
+	plan_batch();
 
 	for (;;) {
 		if (smc_requested_reset) {
 			machine_reset_all();
+		}
+
+		if (!g_irq_line && !waiting && !pasting_bas && !regs.is65c816 && regs.pc < 0xFEA8) {
+			const unsigned n = fast6502(g_old_ticks + g_batch);     /* several at once, up to the next device step */
+			if (n) {
+				instruction_counter += n;
+				goto stepped;
+			}
 		}
 
 		if (regs.pc >= 0xFEA8 && handle_ieee_intercept()) {
@@ -843,16 +906,23 @@ void machine_run(void)
 			/* WAI: nothing can happen before the next device step, so go
 			 * straight to the end of the batch instead of clock by clock */
 			uint32_t d = clockticks6502 - g_old_ticks;
-			clockticks6502 += d < BATCH_MAX ? BATCH_MAX - d : 1;
+			clockticks6502 += d < g_batch ? g_batch - d : 1;
 		} else {
 			step6502();
 		}
 
-		if (clockticks6502 - g_old_ticks >= BATCH_MAX) {
+stepped:
+		if (clockticks6502 - g_old_ticks >= g_batch) {
 			machine_sync_devices();
 		}
 		if (g_io_touched) {
-			g_io_touched = false;
+			do {
+				g_io_touched = false;
+				plan_batch();
+				if (clockticks6502 - g_old_ticks >= g_batch) {
+					machine_sync_devices();     /* (it happened in the instruction that touched them) */
+				}
+			} while (g_io_touched);
 			g_irq_line = compute_irq();
 		}
 		if (g_new_frame) {
@@ -861,6 +931,7 @@ void machine_run(void)
 				break;
 			}
 			g_irq_line = compute_irq();
+			plan_batch();
 		}
 		if (g_irq_line) {
 			irq6502();

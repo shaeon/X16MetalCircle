@@ -85,12 +85,33 @@ static uint8_t video_ram[0x20000];
 static bool vr_dirty = true;      /* something changed during this frame        */
 static bool vr_skip = false;      /* not drawing: same picture as the last one  */
 static int  vr_clean = 0;         /* frames in a row without changes            */
+static bool vr_drop = false;      /* this frame is not drawn: no time for it     */
+static bool vr_drop_next = false;
 static bool vr_shown = true;      /* the frame that just ended was drawn        */
 #define TOUCH() do { vr_dirty = true; vr_skip = false; } while (0)
+/* [x16metal] Doubled lines: at 320x240 every line is shown twice. If nothing that it uses
+ * has changed since the last line drawn, and it is the same line of the picture, that one
+ * is copied. What has changed since then: */
+static uint64_t vr_blocks = 0;    /* VRAM, one bit per 2 KB                      */
+static bool vr_pal = true;        /* the palette                                 */
+static bool vr_spr = true;        /* attributes of a sprite                      */
+static bool vr_spr_new = true;    /* the same, for vr_spr_blocks                 */
+static uint64_t vr_spr_blocks;    /* where the images of the sprites are         */
+static int  vr_hist = 3;          /* registers: lines until the history is even  */
+static int  vr_src_y = -1;        /* the last line drawn, if it can be copied    */
+static uint16_t vr_src_eff_y;
+#define VRAM_TOUCH(a) do { TOUCH(); vr_blocks |= 1ull << ((a) >> 11); } while (0)
+#define REG_TOUCH() do { TOUCH(); vr_hist = 3; vr_src_y = -1; } while (0)   /* (3: a write draws the line up to there first, with the old value) */
+#define PAL_TOUCH() (vr_pal = true)
+#define SPR_TOUCH() (vr_spr = vr_spr_new = true)
 #else
 #define TOUCH() ((void)0)
+#define VRAM_TOUCH(a) ((void)0)
+#define REG_TOUCH() ((void)0)
+#define PAL_TOUCH() ((void)0)
+#define SPR_TOUCH() ((void)0)
 #endif
-#define VRAM_SET(a, v) do { uint32_t a_ = (a); uint8_t v_ = (v); if (video_ram[a_] != v_) { video_ram[a_] = v_; TOUCH(); } } while (0)
+#define VRAM_SET(a, v) do { uint32_t a_ = (a); uint8_t v_ = (v); if (video_ram[a_] != v_) { video_ram[a_] = v_; VRAM_TOUCH(a_); } } while (0)
 
 static uint8_t palette[256 * 2];
 static uint8_t sprite_data[128][8];
@@ -204,7 +225,9 @@ static void refresh_palette();
 void
 video_reset()
 {
-	TOUCH();
+	REG_TOUCH();
+	PAL_TOUCH();
+	SPR_TOUCH();
 	// init I/O registers
 	memset(io_addr, 0, sizeof(io_addr));
 	memset(io_inc, 0, sizeof(io_inc));
@@ -476,6 +499,7 @@ static void
 refresh_sprite_properties(const uint16_t sprite)
 {
 	struct video_sprite_properties* props = &sprite_properties[sprite];
+	SPR_TOUCH();
 
 	props->sprite_zdepth = (sprite_data[sprite][6] >> 2) & 3;
 	props->sprite_collision_mask = sprite_data[sprite][6] & 0xf0;
@@ -751,6 +775,77 @@ render_layer_line_text(uint8_t layer, uint16_t y)
 	}
 }
 
+/* [x16metal] how many columns of the layers are needed: at 320x240, half of them */
+static int layer_columns = SCREEN_WIDTH;
+
+/* 8 pixels of 4 bits, as bytes, the first one in the lowest byte (little endian) */
+static inline uint64_t
+expand_4bpp(const uint8_t *src)
+{
+	uint64_t x = (uint64_t)src[0] | (uint64_t)src[1] << 8 | (uint64_t)src[2] << 16 | (uint64_t)src[3] << 24;
+	x = (x | x << 16) & 0x0000FFFF0000FFFFull;
+	x = (x | x << 8) & 0x00FF00FF00FF00FFull;
+	return ((x >> 4) & 0x000F000F000F000Full) | ((x & 0x000F000F000F000Full) << 8);
+}
+
+/* palette offset (and the 256 colour bit) for the pixels that are not 0; all of them are below 16 */
+static inline uint64_t
+offset_4bpp(uint64_t v, uint8_t offset)
+{
+	return v | (((v + 0x0F0F0F0F0F0F0F0Full) >> 4) & 0x0101010101010101ull) * offset;
+}
+
+/* [x16metal] A line of tiles, tile by tile. The first pixels, up to a whole byte, are the ones of the
+ * loop below, which starts them at the beginning of the byte. */
+static void
+render_tiles(const struct video_layer_properties *props, int eff_y, const uint8_t *tile_bytes, uint32_t map_addr_begin, uint8_t *line, int columns)
+{
+	const uint8_t yy = eff_y & props->tileh_max;
+	const int row = props->tilew_log2 + props->color_depth - 3;
+	const uint32_t y_add = (uint32_t)yy << row, y_add_flip = (uint32_t)(yy ^ props->tileh_max) << row;
+	const int bytes = (props->tilew << props->color_depth) >> 3, bpp = props->bits_per_pixel, per = 8 >> props->color_depth;
+	uint8_t tmp[SCREEN_WIDTH + 32], *o = tmp;
+	int ex = calc_layer_eff_x(props, 0);
+	const int xx = ex & props->tilew_max;
+	ex &= ~props->tilew_max;
+	for (int x = -xx; x < columns; x += props->tilew, ex = (ex + props->tilew) & props->layerw_max) {
+		const uint32_t ma = calc_layer_map_addr_base2(props, ex, eff_y) - map_addr_begin;
+		const uint8_t byte1 = tile_bytes[ma + 1];
+		const uint32_t tile = props->tile_base + ((uint32_t)(tile_bytes[ma] | (byte1 & 3) << 8) << props->tile_size_log2) + ((byte1 & 8) ? y_add_flip : y_add);
+		const uint8_t offset = (byte1 & 0xf0) | (props->text_mode_256c ? 0x80 : 0);
+		const bool hflip = byte1 & 4;
+		uint8_t wrapped[16];
+		const uint8_t *src = &video_ram[tile & 0x1FFFF];
+		if ((tile & 0x1FFFF) + bytes > sizeof video_ram) {
+			for (int k = 0; k < bytes; k++) wrapped[k] = video_ram[(tile + k) & 0x1FFFF];
+			src = wrapped;
+		}
+		if (bpp == 4) {
+			uint64_t v = offset_4bpp(expand_4bpp(src), offset);
+			if (bytes == 4) {
+				if (hflip) v = __builtin_bswap64(v);
+				memcpy(o, &v, 8);
+			} else {
+				uint64_t w = offset_4bpp(expand_4bpp(src + 4), offset);
+				if (hflip) { uint64_t t = __builtin_bswap64(v); v = __builtin_bswap64(w); w = t; }
+				memcpy(o, &v, 8);
+				memcpy(o + 8, &w, 8);
+			}
+		} else {
+			uint8_t *q = hflip ? o + props->tilew - 1 : o;
+			const int d = hflip ? -1 : 1;
+			for (int b = 0; b < bytes; b++) {
+				for (int k = 0, sh = 8 - bpp; k < per; k++, sh -= bpp, q += d) {
+					uint8_t c = (src[b] >> sh) & props->color_mask;
+					*q = c > 0 && c < 16 ? c | offset : c;
+				}
+			}
+		}
+		o += props->tilew;
+	}
+	memcpy(line, tmp + xx, columns);
+}
+
 static void
 render_layer_line_tile(uint8_t layer, uint16_t y)
 {
@@ -771,6 +866,14 @@ render_layer_line_tile(uint8_t layer, uint16_t y)
 	uint8_t tile_bytes[512]; // max 256 tiles, 2 bytes each.
 	video_space_read_range(tile_bytes, map_addr_begin, size);
 
+	int first = SCREEN_WIDTH;                /* (layer never set up: all with the loop below) */
+	if (props->tilew) {
+		render_tiles(props, eff_y, tile_bytes, map_addr_begin, layer_line[layer], layer_columns);
+		first = (max_pixels_per_byte + 1 - (calc_layer_eff_x(props, 0) & max_pixels_per_byte)) & max_pixels_per_byte;
+	}
+	if (!first) {
+		return;
+	}
 	uint8_t  palette_offset;
 	bool     vflip;
 	bool     hflip;
@@ -816,8 +919,8 @@ render_layer_line_tile(uint8_t layer, uint16_t y)
 	}
 
 
-	// Render tile line.
-	for (int x = 0; x < SCREEN_WIDTH; x++) {
+	// Render the first pixels.
+	for (int x = 0; x < first; x++) {
 		const int eff_x = calc_layer_eff_x(props, x);
 
 		if ((eff_x & max_pixels_per_byte) == 0) {
@@ -888,7 +991,18 @@ render_layer_line_bitmap(uint8_t layer, uint16_t y)
 		const int w = props->tilew;
 		uint8_t *d = layer_line[layer];
 		for (int x = 0; x < w; x++) { uint8_t c = src[x]; d[x] = (c > 0 && c < 16) ? (uint8_t)((c + off) | t256) : c; }
-		if (w == 320) memcpy(d + 320, d, 320);
+		if (w == 320 && layer_columns > 320) memcpy(d + 320, d, 320);
+		return;
+	}
+	if (props->bits_per_pixel == 4 && props->tile_base + y_add + props->tilew / 2 <= 0x20000) {
+		const uint8_t *src = &video_ram[props->tile_base + y_add];
+		const uint8_t offset = (reg_layer[layer][4] & 0xf) << 4 | (props->text_mode_256c ? 0x80 : 0);
+		uint8_t *d = layer_line[layer];
+		for (int x = 0; x < props->tilew; x += 8, src += 4) {
+			const uint64_t v = offset_4bpp(expand_4bpp(src), offset);
+			memcpy(d + x, &v, 8);
+		}
+		if (props->tilew == 320 && layer_columns > 320) memcpy(d + 320, d, 320);
 		return;
 	}
 	// Render tile line.
@@ -937,6 +1051,51 @@ static uint8_t calculate_line_col_index(uint8_t spr_zindex, uint8_t spr_col_inde
 	return col_index;
 }
 
+#if defined(VERA_ROLE_RENDER)
+static uint64_t
+blocks_of(uint32_t start, uint32_t size)
+{
+	if (size > 0x1F800) return ~0ull;
+	const unsigned a = (start & 0x1FFFF) >> 11, b = ((start & 0x1FFFF) + size - 1) >> 11, n = b - a + 1;
+	const uint64_t m = n >= 64 ? ~0ull : (1ull << n) - 1;
+	return m << a | (a ? m >> (64 - a) : 0);          /* (it goes round at the end of VRAM) */
+}
+
+/* The registers and the palette are as in the last line drawn, and so is the line of the picture:
+ * have the layers or the sprites changed there? */
+static bool
+line_is_same(uint16_t eff_y)
+{
+	if (sprite_line_enable && vr_spr) return false;
+	if (!vr_blocks) return true;
+	uint64_t used = 0;
+	for (int l = 0; l < 2; l++) {
+		if (!layer_line_enable[l]) continue;
+		const struct video_layer_properties *p = &prev_layer_properties[1][l];
+		if (p->bitmap_mode) {
+			used |= blocks_of(p->tile_base + (((eff_y % p->tileh) * p->tilew * p->bits_per_pixel) >> 3), p->tilew * p->bits_per_pixel >> 3);
+		} else {
+			const int y = calc_layer_eff_y(&prev_layer_properties[0][l], eff_y);
+			const uint32_t from = calc_layer_map_addr_base2(p, p->min_eff_x, y);
+			used |= blocks_of(from, calc_layer_map_addr_base2(p, p->max_eff_x, y) - from + 2);
+			used |= blocks_of(p->tile_base, (p->text_mode ? 256u : 1024u) << p->tile_size_log2);
+		}
+	}
+	if (sprite_line_enable) {
+		if (vr_spr_new) {
+			vr_spr_new = false;
+			vr_spr_blocks = 0;
+			for (int i = 0; i < NUM_SPRITES; i++) {
+				const struct video_sprite_properties *p = &sprite_properties[i];
+				if (p->sprite_zdepth) vr_spr_blocks |= blocks_of(p->sprite_address, (p->sprite_width * p->sprite_height >> (1 - p->color_mode)) + 64);
+			}
+		}
+		used |= vr_spr_blocks;
+	}
+	return !(vr_blocks & used);
+}
+#endif
+
 static void
 render_line(uint16_t y, float scan_pos_x)
 {
@@ -954,6 +1113,9 @@ render_line(uint16_t y, float scan_pos_x)
 	if (y != y_prev) {
 		y_prev = y;
 		s_pos_x_p = 0;
+#if defined(VERA_ROLE_RENDER)
+		if (vr_hist) vr_hist--;
+#endif
 
 		// Copy the composer array to 2-line history buffer
 		// so that the raster effects that happen on a delay take effect
@@ -1049,7 +1211,7 @@ render_line(uint16_t y, float scan_pos_x)
 #if defined(VERA_ROLE_RENDER)
 	/* Replica: another renderer owns this line. All the per-line *state*
 	 * above (eff_y_fp history, layer enable history) was still updated. */
-	if (vr_skip) {
+	if (vr_skip || vr_drop) {
 		/* mid-line call: keep s_pos_x_p at 0, so that a change later in this
 		 * line still draws it whole */
 		if (s_pos_x == SCREEN_WIDTH) {
@@ -1061,6 +1223,22 @@ render_line(uint16_t y, float scan_pos_x)
 		s_pos_x_p = s_pos_x;
 		return;
 	}
+	const bool whole = out_mode == 1 && s_pos_x_p == 0 && s_pos_x == SCREEN_WIDTH;
+	const bool inside = y >= vstart && y < vstop;
+	if (whole && inside && vr_src_y >= 0 && eff_y == vr_src_eff_y && !vr_hist && !vr_pal && !warp_mode && line_is_same(eff_y)) {
+		memcpy(framebuffer + y * SCREEN_WIDTH, framebuffer + vr_src_y * SCREEN_WIDTH, SCREEN_WIDTH * sizeof framebuffer[0]);
+		s_pos_x_p = s_pos_x;
+		return;
+	}
+	vr_src_y = whole && inside && !vr_hist && !warp_mode ? y : -1;
+	vr_src_eff_y = eff_y;
+	vr_blocks = 0;
+	vr_pal = vr_spr = false;
+	/* only the columns that will be looked at, and none of them in the border */
+	layer_columns = whole && reg_composer[1] <= 64 ? SCREEN_WIDTH / 2 : SCREEN_WIDTH;
+	const bool border = whole && !inside;
+#else
+	const bool border = false;
 #endif
 #if defined(VERA_ROLE_MAIN)
 	/* Machine core: only sprite *collisions* are CPU-visible (VSYNC IRQ
@@ -1077,7 +1255,7 @@ render_line(uint16_t y, float scan_pos_x)
 	}
 	return;
 #endif
-	if (sprite_line_enable) {
+	if (sprite_line_enable && !border) {
 		render_sprite_line(eff_y);
 	}
 
@@ -1087,7 +1265,7 @@ render_line(uint16_t y, float scan_pos_x)
 		return;
 	}
 
-	if (layer_line_enable[0]) {
+	if (layer_line_enable[0] && !border) {
 		if (prev_layer_properties[1][0].text_mode) {
 			render_layer_line_text(0, eff_y);
 		} else if (prev_layer_properties[1][0].bitmap_mode) {
@@ -1096,7 +1274,7 @@ render_line(uint16_t y, float scan_pos_x)
 			render_layer_line_tile(0, eff_y);
 		}
 	}
-	if (layer_line_enable[1]) {
+	if (layer_line_enable[1] && !border) {
 		if (prev_layer_properties[1][1].text_mode) {
 			render_layer_line_text(1, eff_y);
 		} else if (prev_layer_properties[1][1].bitmap_mode) {
@@ -1212,7 +1390,9 @@ video_step(float mhz, float steps, bool midline)
 	bool ntsc_mode = reg_composer[0] & 2;
 	bool new_frame = false;
 	vga_scan_pos_x += PIXEL_FREQ * steps / mhz;
-	if (vga_scan_pos_x > VGA_SCAN_WIDTH) {
+	/* [x16metal] loops: a step ends with the line of the mode in use (video_next_event), the other can be behind */
+	const bool vga_line = vga_scan_pos_x > VGA_SCAN_WIDTH;
+	while (vga_scan_pos_x > VGA_SCAN_WIDTH) {
 		vga_scan_pos_x -= VGA_SCAN_WIDTH;
 		if (!ntsc_mode) {
 			render_line(vga_scan_pos_y - VGA_Y_OFFSET, VGA_SCAN_WIDTH);
@@ -1228,13 +1408,15 @@ video_step(float mhz, float steps, bool midline)
 		if (!ntsc_mode) {
 			update_isr_and_coll(vga_scan_pos_y - VGA_Y_OFFSET, irq_line);
 		}
-	} else if (midline) {
+	}
+	if (midline && !vga_line) {
 		if (!ntsc_mode) {
 			render_line(vga_scan_pos_y - VGA_Y_OFFSET, vga_scan_pos_x);
 		}
 	}
 	ntsc_half_cnt += PIXEL_FREQ * steps / mhz;
-	if (ntsc_half_cnt > NTSC_HALF_SCAN_WIDTH) {
+	const bool ntsc_line = ntsc_half_cnt > NTSC_HALF_SCAN_WIDTH;
+	while (ntsc_half_cnt > NTSC_HALF_SCAN_WIDTH) {
 		ntsc_half_cnt -= NTSC_HALF_SCAN_WIDTH;
 		if (ntsc_mode) {
 			if (ntsc_scan_pos_y < SCAN_HEIGHT) {
@@ -1273,7 +1455,8 @@ video_step(float mhz, float steps, bool midline)
 				update_isr_and_coll(ntsc_scan_pos_y - NTSC_Y_OFFSET_HIGH, irq_line & ~1);
 			}
 		}
-	} else if (midline) {
+	}
+	if (midline && !ntsc_line) {
 		if (ntsc_mode) {
 			if (ntsc_scan_pos_y < SCAN_HEIGHT) {
 				y = ntsc_scan_pos_y - NTSC_Y_OFFSET_LOW;
@@ -1291,14 +1474,36 @@ video_step(float mhz, float steps, bool midline)
 
 #if defined(VERA_ROLE_RENDER)
 	if (new_frame) {
-		vr_shown = !vr_skip;
-		vr_clean = vr_dirty ? 0 : vr_clean + 1;
+		vr_shown = !vr_skip && !vr_drop;
+		vr_clean = vr_dirty || vr_drop ? 0 : vr_clean + 1;
+		vr_drop = vr_drop_next;
+		vr_drop_next = false;
 		vr_skip = vr_clean >= 2 && !warp_mode && !ntsc_mode;
 		vr_dirty = false;
 	}
 #endif
 	return new_frame;
 }
+
+#if !defined(VERA_ROLE_RENDER)
+/* [x16metal] a write to this data port has to be done at its exact moment: a register of the PSG, or
+ * any with the effects in the middle of a line. The rest only has to be on the right side of the
+ * end of the line, and every step of the devices ends there. */
+bool
+video_data_is_timed(uint8_t port)
+{
+	extern volatile bool g_midline;           /* (machine.c: 'enable_midline' is only on in the renderers) */
+	return g_midline || ((io_addr[port] ^ ADDR_PSG_START) & 0x1ffff) < 0x40;
+}
+
+/* [x16metal] how many clocks until the end of the line: what the machine can do before the next step */
+unsigned
+video_next_event(float mhz)
+{
+	const float left = reg_composer[0] & 2 ? NTSC_HALF_SCAN_WIDTH - ntsc_half_cnt : VGA_SCAN_WIDTH - vga_scan_pos_x;
+	return left > 0 ? (unsigned)(left * mhz / (float)PIXEL_FREQ) + 1 : 1;
+}
+#endif
 
 bool
 video_get_irq_out()
@@ -1487,6 +1692,7 @@ video_space_write(uint32_t address, uint8_t value)
 		psg_writereg(address & 0x3f, value);
 	} else if (address >= ADDR_PALETTE_START && address < ADDR_PALETTE_END) {
 		palette[address & 0x1ff] = value;
+		PAL_TOUCH();
 		video_palette.dirty = true;
 	} else if (address >= ADDR_SPRDATA_START && address < ADDR_SPRDATA_END) {
 		sprite_data[(address >> 3) & 0x7f][address & 0x7] = value;
@@ -1516,6 +1722,7 @@ fx_video_space_write(uint32_t address, bool nibble, uint8_t value)
 		psg_writereg(address & 0x3f, value);
 	} else if (address >= ADDR_PALETTE_START && address < ADDR_PALETTE_END) {
 		palette[address & 0x1ff] = value;
+		PAL_TOUCH();
 		video_palette.dirty = true;
 	} else if (address >= ADDR_SPRDATA_START && address < ADDR_SPRDATA_END) {
 		sprite_data[(address >> 3) & 0x7f][address & 0x7] = value;
@@ -1878,6 +2085,19 @@ void video_write(uint8_t reg, uint8_t value) {
 			break;
 		case 0x03:
 		case 0x04: {
+			/* [x16metal] without the FX (most of the time) there is little to do */
+			if (!(fx_addr1_mode | fx_4bit_mode | fx_16bit_hop | fx_cache_byte_cycling | fx_cache_write | fx_trans_writes | enable_midline | log_video)) {
+				const uint32_t at = io_addr[reg - 3];
+				if (at < ADDR_PSG_START) {
+					VRAM_SET(at, value);
+				} else {
+					video_space_write(at, value);
+				}
+				io_addr[reg - 3] = at + (int16_t)increments[io_inc[reg - 3]];
+				io_rddata[reg - 3] = video_space_read(io_addr[reg - 3]);
+				break;
+			}
+
 			if (fx_2bit_poking && fx_addr1_mode) {
 				fx_2bit_poking = false;
 				uint8_t mask = value >> 6;
@@ -1999,7 +2219,7 @@ void video_write(uint8_t reg, uint8_t value) {
 		case 0x0C: {
 			int i = reg - 0x09 + (io_dcsel << 2);
 			if (i < 8 && (i ? reg_composer[i] != value : ((reg_composer[0] ^ value) & 0x7f))) {
-				TOUCH();
+				REG_TOUCH();
 			}
 			/* [x16metal] the FX registers (DCSEL >= 2) do not change what is on screen, and
 			 * polygon fillers write them thousands of times per frame: drawing the line up
@@ -2019,6 +2239,7 @@ void video_write(uint8_t reg, uint8_t value) {
 				// interlace field bit is read-only
 				reg_composer[0] = (reg_composer[0] & ~0x7f) | (value & 0x7f);
 				video_palette.dirty = true;
+				PAL_TOUCH();
 			} else {
 				reg_composer[i] = value;
 			}
@@ -2133,7 +2354,7 @@ void video_write(uint8_t reg, uint8_t value) {
 		case 0x12:
 		case 0x13:
 			if (reg_layer[0][reg - 0x0D] != value) {
-				TOUCH();
+				REG_TOUCH();
 			}
 			video_step(MHZ, 0, true); // potential midline raster effect
 			reg_layer[0][reg - 0x0D] = value;
@@ -2148,7 +2369,7 @@ void video_write(uint8_t reg, uint8_t value) {
 		case 0x19:
 		case 0x1A:
 			if (reg_layer[1][reg - 0x14] != value) {
-				TOUCH();
+				REG_TOUCH();
 			}
 			video_step(MHZ, 0, true); // potential midline raster effect
 			reg_layer[1][reg - 0x14] = value;
@@ -2231,6 +2452,12 @@ video_frame_was_rendered(void)
 }
 
 #if defined(VERA_ROLE_RENDER)
+void
+video_drop_next(void)
+{
+	vr_drop_next = true;
+}
+
 void
 video_touch(void)
 {

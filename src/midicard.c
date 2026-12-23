@@ -10,6 +10,7 @@
 #include "midi.h"
 #include "audio.h"
 #include "platform.h"
+#include "sound_model.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +32,7 @@ static uart16550_t g_uart[2];
 static volatile unsigned g_addr;
 static volatile int      g_out;
 static volatile unsigned g_vol = 80;
-static tsf *g_synth;                                     /* machine core */
+static tsf *g_synth;                                     /* sound core */
 static tsf *volatile g_new_synth, *volatile g_old_synth; /* on its way in / out */
 static volatile bool g_have;
 static volatile unsigned g_voices;
@@ -197,8 +198,8 @@ static void uart_out(void *ctx, uint8_t b)
 {
 	/* the first UART has the MIDI sockets, the second one a wavetable board */
 	if (ctx || g_out == MIDI_TO_SYNTH) {
-		if (g_synth) {
-			to_synth(&g_parser[(uintptr_t)ctx], b);
+		if (g_have) {
+			sound_journal_midi((unsigned)(uintptr_t)ctx, b);
 		}
 	} else {
 		ring_put(&g_to_pi, b);
@@ -216,6 +217,25 @@ static void swap_synth(void)
 	}
 }
 
+/* sound core: what the UARTs sent, in its place in time */
+void snd_midi_byte(unsigned uart, uint8_t b)
+{
+	if (g_synth) {
+		to_synth(&g_parser[uart & 1], b);
+	}
+}
+
+void snd_midi_reset(void)
+{
+	memset(g_parser, 0, sizeof g_parser);
+	swap_synth();
+	if (g_synth) {
+		tsf_note_off_all(g_synth);
+		synth_reset(g_synth);
+	}
+	g_master = 1.0f;
+}
+
 void midi_init(void) {}
 void midi_load_sf2(uint8_t *filename) { (void)filename; }
 
@@ -230,14 +250,8 @@ void midi_serial_init(void)                                      /* the X16's re
 		g_uart[i].osc_hz = 16000000;
 		g_uart[i].cts = g_uart[i].dsr = g_uart[i].dcd = g_uart[i].ri = false;
 		uart_reset(&g_uart[i], MHZ);
-		memset(&g_parser[i], 0, sizeof g_parser[i]);
 	}
-	swap_synth();
-	if (g_synth) {
-		tsf_note_off_all(g_synth);
-		synth_reset(g_synth);
-	}
-	g_master = 1.0f;
+	sound_journal_midi_reset();
 	if (g_out != MIDI_TO_SYNTH && has_midi_card) {
 		for (unsigned c = 0; c < 16; c++) {              /* whatever is out there: all notes off */
 			ring_put(&g_to_pi, (uint8_t)(0xB0 | c));

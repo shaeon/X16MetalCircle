@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+# gen_fast.py - writes x16core/cpu_fast.inc: the usual instructions of the 65C02 on ordinary memory, from
+# the tables of the x16-emulator (x16core/cpu/tables.h). See the comment that it puts at the top.
+import re, os
+R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+src = open(R + '/x16core/cpu/tables.h').read()
+def table(t):
+    i = src.index(t); b = src[src.index('{', i) + 1:src.index('};', i)]
+    return [x.strip() for x in re.sub(r'/\*.*?\*/|//[^\n]*', '', b, flags=re.S).split(',') if x.strip()]
+MODE, OP, TICK = table('addrtable_c02'), table('optable_c02'), table('ticktable_c02')
+
+EA = {  # effective address; the length of the instruction
+ 'zp':   ('ea = B1;', 2), 'zpx': ('ea = (uint8_t)(B1 + x);', 2), 'zpy': ('ea = (uint8_t)(B1 + y);', 2),
+ 'abso': ('ea = W1;', 3),
+ 'absx': ('u = W1; ea = u + x; pen = (u ^ ea) >> 8 & 1;', 3), 'absy': ('u = W1; ea = u + y; pen = (u ^ ea) >> 8 & 1;', 3),
+ 'ind0': ('u = B1; ea = mem[u] | mem[(uint8_t)(u + 1)] << 8;', 2),
+ 'indx': ('u = (uint8_t)(B1 + x); ea = mem[u] | mem[(uint8_t)(u + 1)] << 8;', 2),
+ 'indy': ('u = B1; u = mem[u] | mem[(uint8_t)(u + 1)] << 8; ea = u + y; pen = (u ^ ea) >> 8 & 1;', 2),
+}
+IMM = ('imm8', 'immm', 'immx')
+NZ = lambda r: 'n = z = %s;' % r
+READ = {
+ 'lda': 'a = v; ' + NZ('a'), 'ldx': 'x = v; ' + NZ('x'), 'ldy': 'y = v; ' + NZ('y'),
+ 'ora': 'a |= v; ' + NZ('a'), 'and': 'a &= v; ' + NZ('a'), 'eor': 'a ^= v; ' + NZ('a'),
+ 'cmp': 'c = a >= v; ' + NZ('(uint8_t)(a - v)'), 'cpx': 'c = x >= v; ' + NZ('(uint8_t)(x - v)'), 'cpy': 'c = y >= v; ' + NZ('(uint8_t)(y - v)'),
+ 'adc': 'u = a + v + c; o = (u ^ a) & (u ^ v) & 0x80; c = u >> 8; a = (uint8_t)u; ' + NZ('a'),
+ 'sbc': 'v ^= 0xff; u = a + v + c; o = (u ^ a) & (u ^ v) & 0x80; c = u >> 8; a = (uint8_t)u; ' + NZ('a'),
+ 'bit': 'z = a & v; n = v; o = v & 0x40;',
+}
+PEN = ('lda', 'ldx', 'ldy', 'ora', 'and', 'eor', 'cmp', 'adc', 'sbc')
+STORE = {'sta': 'a', 'stx': 'x', 'sty': 'y', 'stz': '0'}
+RMW = {
+ 'asl': 'c = v >> 7; v = (uint8_t)(v << 1); ' + NZ('v'), 'lsr': 'c = v & 1; v >>= 1; ' + NZ('v'),
+ 'rol': 'u = v << 1 | c; c = v >> 7; v = (uint8_t)u; ' + NZ('v'), 'ror': 'u = v >> 1 | c << 7; c = v & 1; v = (uint8_t)u; ' + NZ('v'),
+ 'inc': 'v++; ' + NZ('v'), 'dec': 'v--; ' + NZ('v'), 'tsb': 'z = a & v; v |= a;', 'trb': 'z = a & v; v &= (uint8_t)~a;',
+}
+IMPL = {
+ 'clc': 'c = 0;', 'sec': 'c = 1;', 'clv': 'o = 0;', 'cld': 'p &= ~FLAG_DECIMAL;', 'sed': 'p |= FLAG_DECIMAL;', 'sei': 'p |= FLAG_INTERRUPT;', 'cli': 'p &= ~FLAG_INTERRUPT;',
+ 'tax': 'x = a; ' + NZ('x'), 'tay': 'y = a; ' + NZ('y'), 'txa': 'a = x; ' + NZ('a'), 'tya': 'a = y; ' + NZ('a'), 'tsx': 'x = s; ' + NZ('x'), 'txs': 's = x;',
+ 'inx': 'x++; ' + NZ('x'), 'iny': 'y++; ' + NZ('y'), 'dex': 'x--; ' + NZ('x'), 'dey': 'y--; ' + NZ('y'),
+ 'pha': 'PUSH(a);', 'phx': 'PUSH(x);', 'phy': 'PUSH(y);', 'pla': 'a = PULL; ' + NZ('a'), 'plx': 'x = PULL; ' + NZ('x'), 'ply': 'y = PULL; ' + NZ('y'), 'nop': '',
+}
+BR = {'bpl': '!(n & 0x80)', 'bmi': 'n & 0x80', 'bvc': '!o', 'bvs': 'o', 'bcc': '!c', 'bcs': 'c', 'bne': 'z', 'beq': '!z'}
+out, done = [], 0
+for i in range(256):
+    m, op, t = MODE[i], OP[i], TICK[i]
+    b = None
+    dec = 'if (p & FLAG_DECIMAL) goto leave; ' if op in ('adc', 'sbc') else ''
+    if op in READ and m in IMM:
+        b = '%sv = B1; %s NEXT(2, %s);' % (dec, 'z = a & v;' if i == 0x89 else READ[op], t)
+    elif op in READ and m in EA:
+        e, l = EA[m]; pen = ' + pen' if op in PEN and 'pen' in e else ''
+        b = '%s%s LOAD(v, ea); %s NEXT(%d, %s%s);' % (dec, e, READ[op], l, t, pen)
+    elif op in STORE and m in EA:
+        e, l = EA[m]; b = '%s SAVE(ea, %s); NEXT(%d, %s);' % (e, STORE[op], l, t)
+    elif op in RMW and m == 'acc':
+        b = 'v = a; %s a = v; NEXT(1, %s);' % (RMW[op], t)
+    elif op in RMW and m in EA:
+        e, l = EA[m]; b = '%s CHECK(ea); LOAD(v, ea); %s SAVE(ea, v); NEXT(%d, %s);' % (e, RMW[op], l, t)
+    elif op in IMPL and m == 'imp' and not (op == 'nop' and i in (0x5C, 0xDC, 0xFC)):
+        b = '%s NEXT(1, %s);' % (IMPL[op], t)
+    elif op in BR:
+        b = 'BRANCH(%s, %s);' % (BR[op], t)
+    elif op == 'bra':
+        b = 'u = pc + 2; pc = (uint16_t)(u + (int8_t)B1); t += %s + (((u ^ pc) & 0xff00) != 0); break;' % t
+    elif i == 0x20:
+        b = 'u = pc + 2; ea = W1; PUSH(u >> 8); PUSH(u); pc = ea; t += %s; break;' % t
+    elif i == 0x60:
+        b = 'u = PULL; u |= PULL << 8; pc = (uint16_t)(u + 1); t += %s; break;' % t
+    elif i == 0x4C:
+        b = 'pc = W1; t += %s; break;' % t
+    elif i == 0x6C:
+        b = 'u = W1; LOAD(v, u); u = (uint16_t)(u + 1); ea = v; LOAD(v, u); pc = ea | v << 8; t += %s; break;' % t
+    elif i == 0x7C:
+        b = 'u = (uint16_t)(W1 + x); LOAD(v, u); u = (uint16_t)(u + 1); ea = v; LOAD(v, u); pc = ea | v << 8; t += %s; break;' % t
+    if b:
+        out.append('		case 0x%02X: { %s }   /* %s %s */' % (i, re.sub(' +', ' ', b), op, m)); done += 1
+body = '\n'.join(out)
+open(R + '/x16core/cpu_fast.inc', 'w').write('''/* cpu_fast.inc - GENERATED by tools/cpu/gen_fast.py.
+ *
+ * [x16metal] The usual instructions of the 65C02, on ordinary memory and the two data ports of the
+ * VERA, several in a row and with the registers in local variables. Everything else (other I/O,
+ * decimal mode, the bank registers, BRK, RTI, PLP, WAI, the Rockwell ones) is left untouched for
+ * step6502(), which is also what this has to match, clock by clock: tests/host/test_cpu.c.
+ *
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
+ */
+
+#define B1 code[pc + 1]
+#define W1 (code[pc + 1] | code[pc + 2] << 8)
+#define NEXT(len, clk) { pc += (len); t += (clk); break; }
+#define PUSH(b) (mem[0x100 | s--] = (uint8_t)(b))
+#define PULL (mem[0x100 | ++s])
+#define LOAD(v, at) { const uint32_t A_ = (at) & 0xffff; \\
+	if (A_ < 0x9f00) v = mem[A_]; \\
+	else if (A_ >= 0xc000) { if (!rom) goto leave; v = rom[A_]; } \\
+	else if (A_ >= 0xa000) { if (!bank) goto leave; v = bank[A_]; } \\
+	else if (A_ == 0x9f23 || A_ == 0x9f24) v = video_read(A_ & 0x1f, false); \\
+	else goto leave; }
+#define SAVE(at, b) { const uint32_t A_ = (at) & 0xffff; \\
+	if (A_ < 0x9f00) { if (A_ < 2) goto leave; mem[A_] = (b); } \\
+	else if (A_ >= 0xc000) goto leave; \\
+	else if (A_ >= 0xa000) { if (!bank) goto leave; bank[A_] = (b); } \\
+	else if ((A_ == 0x9f23 || A_ == 0x9f24) && !video_data_is_timed(A_ - 0x9f23)) video_write(A_ & 0x1f, (b)); \\
+	else goto leave; }
+/* what reads and then writes: it cannot leave in the middle, with the flags changed */
+#define CHECK(at) { const uint32_t A_ = (at) & 0xffff; if (A_ < 2 || A_ >= 0xc000 || A_ >> 8 == 0x9f) goto leave; }
+#define BRANCH(cond, clk) { t += (clk); u = pc + 2; \\
+	if (cond) { pc = (uint16_t)(u + (int8_t)code[pc + 1]); t += 1 + (((u ^ pc) & 0xff00) != 0); } else pc = u; \\
+	break; }
+
+/* Runs until the clock reaches 'end', the KERNAL's vectors, or something that is not for it.
+ * Returns how many instructions. Not with an IRQ waiting, in WAI, or with the 65C816. */
+unsigned
+fast6502(uint32_t end)
+{
+	uint8_t *const mem = RAM;
+	const uint8_t *const rom = rom_bank < 32 ? ROM + ((uint32_t)rom_bank << 14) - 0xc000 : NULL;
+	uint8_t *const bank = memory_get_ram_bank() < num_ram_banks ? BRAM + ((uint32_t)memory_get_ram_bank() << 13) - 0xa000 : NULL;
+	uint32_t pc = regs.pc, t = clockticks6502, u, ea;
+	uint8_t a = regs.a, x = regs.xl, y = regs.yl, s = (uint8_t)regs.sp, p = regs.status | FLAG_INDEX_WIDTH | FLAG_MEMORY_WIDTH, v;
+	uint32_t c = p & FLAG_CARRY, o = p & FLAG_OVERFLOW, n = p & FLAG_SIGN, z = !(p & FLAG_ZERO);
+	unsigned count = 0;
+
+	while ((int32_t)(t - end) < 0) {
+		const uint8_t *code;
+		uint32_t pen = 0;
+		if (pc < 0x9efd) code = mem;
+		else if (pc >= 0xc000 && pc < 0xfea8) { if (!rom) break; code = rom; }
+		else if (pc >= 0xa000 && pc < 0xbffd) { if (!bank) break; code = bank; }
+		else break;
+		switch (code[pc]) {
+%s
+		default: goto leave;
+		}
+		count++;
+	}
+leave:
+	if (count) {
+		regs.pc = (uint16_t)pc;
+		regs.a = a;
+		regs.xl = x;
+		regs.yl = y;
+		regs.sp = 0x100 | s;
+		regs.status = (p & ~(FLAG_CARRY | FLAG_OVERFLOW | FLAG_SIGN | FLAG_ZERO)) | (c ? FLAG_CARRY : 0) | (o ? FLAG_OVERFLOW : 0) | (n & FLAG_SIGN) | (z ? 0 : FLAG_ZERO);
+		clockticks6502 = clockgoal6502 = t;
+		instructions += count;
+	}
+	return count;
+}
+''' % body)
+print(done, 'opcodes')

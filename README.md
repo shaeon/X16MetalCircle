@@ -10,7 +10,7 @@ First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Telegram group**: questions, tests and news at <https://t.me/x16MetalCircle>
 
-> **Version 1.0.1 (December 2026).** Tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
+> **Version 1.0.2 (December 2026).** Tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
 
 ## Thanks
 
@@ -94,15 +94,16 @@ With `aarch64-none-elf` GCC (13 to 15), git, make and network access the first t
 
 It downloads circle-stdlib v21 and the Pi's firmware, builds everything and leaves the card in `sdcard/`. If there is a `roms/rom.bin`, it is embedded in the kernel: do not share that kernel.
 
-`tests/host/run_tests.sh` runs the tests on a PC: the disk cache, the renderers, the clock, the synchronisation with the display, the cards' UARTs the protection of the Pi's card and the installation of updates. `tests/net/update_server.py` stands in for GitHub to try them in QEMU. `tests/net/web_test.py` tries the web page of a running emulator.
+`tests/host/run_tests.sh` runs the tests on a PC: the disk cache, the renderers, the clock, the synchronisation with the display, the fast path of the processor, the cards' UARTs, the protection of the Pi's card and the installation of updates. `tests/net/update_server.py` stands in for GitHub to try them in QEMU. `tests/net/web_test.py` tries the web page of a running emulator.
 
 ## How it works
 
 | Core | Job |
 |---|---|
 | 0 | USB, menu, SD card, network and sound output |
-| 1 | the X16: processor, chips and sound |
-| 2 and 3 | drawing: each one replays what the X16 sends to VERA and draws half of the lines |
+| 1 | the X16: processor and chips |
+| 2 | drawing: it replays what the X16 sends to VERA and draws five of every eight bands of lines |
+| 3 | drawing the other three, and making the sound |
 
 More in [`docs/PORTING.md`](docs/PORTING.md), with the changes from x16-emulator. Work notes (in Spanish): [`PROGRESO.md`](PROGRESO.md).
 
@@ -111,7 +112,6 @@ More in [`docs/PORTING.md`](docs/PORTING.md), with the changes from x16-emulator
 - Not ported from x16-emulator: debugger, GIF and WAV capture, host file system and screenshots.
 - MIDI input works only with a USB device.
 - The interlaced and NTSC modes of VERA are hardly tested.
-- An interrupt from a timer can arrive up to 3 µs late.
 - The HDMI mode, the network, the sound output and the disk cache size change after restarting the Pi (the menu says so).
 
 ## AI assistance and resources

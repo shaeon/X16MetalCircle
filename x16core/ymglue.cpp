@@ -40,17 +40,23 @@ class ym2151_interface : public ymfm::ymfm_interface {
 		void update_clocks(int cycles) {
 			m_busy_timer = std::max(0, m_busy_timer - (64 * cycles));
 			for (int i = 0; i < 2; ++i) {
-				if (m_timers[i] > 0) {
-					m_timers[i] = std::max(0, m_timers[i] - (64 * cycles));
-					if (m_timers[i] <= 0) {
+				/* [x16metal] what is left over counts for the next period: the rate of the
+				 * timer does not depend on how often we come here */
+				int left = 64 * cycles;
+				while (left > 0 && m_timers[i] > 0) {
+					const int n = std::min(left, m_timers[i]);
+					left -= n;
+					m_timers[i] -= n;
+					if (m_timers[i] == 0) {
 						m_engine->engine_timer_expired(i);
 					}
 				}
 			}	
 		}
 
-		void write(uint8_t addr, uint8_t value) {
-			if (!ymfm_is_busy()) {
+		/* 'accepted': the machine core has already seen that the chip was not busy */
+		bool write(uint8_t addr, uint8_t value, bool accepted) {
+			if (accepted || !ymfm_is_busy()) {
 				if (addr == 0x08) {               /* key on/off: track it for the idle detection */
 					if (value & 0x78) {
 						m_silent_run = 0;         /* a key-on: the chip must really run again */
@@ -61,9 +67,9 @@ class ym2151_interface : public ymfm::ymfm_interface {
 				}
 				m_chip.write_address(addr);
 				m_chip.write_data(value);
-			} else {
-				printf("YM2151 write received while busy.\n");
+				return true;
 			}
+			return false;
 		}
 
 		void generate(int16_t* output, uint32_t numsamples) {
@@ -120,11 +126,14 @@ class ym2151_interface : public ymfm::ymfm_interface {
 };
 
 namespace {
-	ym2151_interface opm_iface;
+	ym2151_interface sound;           /* sound core: makes the samples */
+	ym2151_interface model;           /* machine core: only its timers, IRQ and busy flag */
 	bool initialized = false;
 }
 
 extern "C" {
+	#include "sound_model.h"
+
 	void YM_Create(int clock) {
 		// clock is fixed at 3.579545MHz
 	}
@@ -135,23 +144,31 @@ extern "C" {
 	}
 
 	void YM_stream_update(uint16_t* output, uint32_t numsamples) {
-		if (initialized) opm_iface.generate((int16_t*)output, numsamples);
+		if (initialized) sound.generate((int16_t*)output, numsamples);
+	}
+
+	void snd_ym_write(uint8_t reg, uint8_t val) {
+		if (initialized) sound.write(reg, val, true);
+	}
+
+	void ym_model_step(uint32_t samples) {
+		model.update_clocks((int)samples);
 	}
 
 	void YM_write_reg(uint8_t reg, uint8_t val) {
-		if (initialized) opm_iface.write(reg, val);
+		if (initialized && model.write(reg, val, false)) sound_journal_ym(reg, val);
 	}
 
 	uint8_t YM_read_status() {
 		if (initialized)
-			return opm_iface.read_status();
+			return model.read_status();
 		else
 			return 0x00; // prevent programs that wait for the busy flag to clear from locking up (emulator compromise)
 	}
 
 	bool YM_irq() {
 		if (initialized)
-			return opm_iface.irq();
+			return model.irq();
 		else
 			return false;
 	}

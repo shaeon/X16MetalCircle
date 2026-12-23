@@ -428,6 +428,7 @@ bool fm_operator<RegisterType>::prepare()
 {
 	// cache the data
 	m_regs.cache_operator_data(m_choffs, m_opoffs, m_cache);
+	m_pm_last = 0x7fffffff;
 
 	// clock the key state
 	clock_keystate(uint32_t(m_keyon_live != 0));
@@ -752,7 +753,14 @@ void fm_operator<RegisterType>::clock_phase(int32_t lfo_raw_pm)
 	// read from the cache, or recalculate if PM active
 	uint32_t phase_step = m_cache.phase_step;
 	if (phase_step == opdata_cache::PHASE_STEP_DYNAMIC)
-		phase_step = m_regs.compute_phase_step(m_choffs, m_opoffs, m_cache, lfo_raw_pm);
+	{
+		if (lfo_raw_pm != m_pm_last)
+		{
+			m_pm_last = lfo_raw_pm;
+			m_pm_step = m_regs.compute_phase_step(m_choffs, m_opoffs, m_cache, lfo_raw_pm);
+		}
+		phase_step = m_pm_step;
+	}
 
 	// finally apply the step to the current phase value
 	m_phase += phase_step;
