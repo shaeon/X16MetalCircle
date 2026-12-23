@@ -71,3 +71,7 @@ Ideas sin hacer: entrada MIDI por GPIO, capturas de pantalla, depurador, acelera
 ## Prueba 5 (23/12/2026)
 - Fernando: la prueba 4 va mejor. Falta su temp.csv.
 - Sistema > Acerca de x16metal (src/about.h, español e inglés), con maqueta aprobada y RetroWiki añadido.
+
+## Publicación en github.com/shaeon/x16metal (23/12/2026)
+- README.md (inglés), README_es.md, LICENSE, LEEME.txt para todos y .github/workflows/build.yml. La ROM no se publica.
+- Falta: conectar GitHub, crear el repositorio vacío y subir main.

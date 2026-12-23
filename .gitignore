@@ -4,3 +4,6 @@ qemu/
 *.o
 *.d
 kernel8*.img
+roms/*.bin
+sdcard*/
+*.log

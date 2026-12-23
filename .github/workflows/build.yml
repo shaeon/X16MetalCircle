@@ -1,0 +1,65 @@
+# Compila x16metal en GitHub: pruebas en el PC, los dos kernels y la tarjeta SD.
+#
+# - En cada push a main, en los pull requests y a mano (Actions > Build > Run
+#   workflow): deja la tarjeta en "Artifacts" del run.
+# - Al subir una etiqueta vX.YY: además crea un BORRADOR de release con el zip.
+#
+# La ROM del X16 no va incluida: cada uno pone la suya en x16/rom.bin.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # para crear el borrador de release con las etiquetas
+
+env:
+  TOOLCHAIN: xpack-aarch64-none-elf-gcc-14.2.1-1.1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Paquetes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mtools dosfstools texinfo bison flex
+
+      - name: Pruebas en el PC
+        run: |
+          set -o pipefail
+          bash tests/host/run_tests.sh 2>&1 | tee pruebas.log
+          ! grep -q FAIL pruebas.log
+
+      - name: Compilador
+        run: |
+          curl -fsSL "https://github.com/xpack-dev-tools/aarch64-none-elf-gcc-xpack/releases/download/v14.2.1-1.1/$TOOLCHAIN-linux-x64.tar.gz" | tar xz -C "$HOME"
+          echo "$HOME/$TOOLCHAIN/bin" >> "$GITHUB_PATH"
+
+      - name: Compilar los kernels y la tarjeta
+        run: |
+          ./build.sh
+          test -s sdcard/kernel8.img && test -s sdcard/kernel8-rpi4.img && test -s sdcard/start.elf && test -s sdcard/start4.elf
+          cp LICENSE LEEME.txt sdcard/
+
+      - name: Zip de la tarjeta
+        run: cd sdcard && zip -qr -X ../x16metal-sd.zip .
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: x16metal-sd
+          path: sdcard/
+
+      - name: Borrador de release (solo con etiquetas vX.YY)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          name: x16metal ${{ github.ref_name }}
+          files: x16metal-sd.zip

@@ -1,55 +1,22 @@
-x16metal - prueba 5 (23/12/2026) para Raspberry Pi 3 y 4
-========================================================
+x16metal: Commander X16 para Raspberry Pi 3 y 4 / for the Raspberry Pi 3 and 4
+https://github.com/shaeon/x16metal
 
-INSTALAR
-- Lo mejor es una tarjeta nueva en FAT32: copia todo y añade tu
-  X16DEMO.IMG a la carpeta x16.
-- Si ya tienes la prueba 3 o la 4: copia encima solo kernel8.img y
-  kernel8-rpi4.img, y borra x16/temp.csv.
-- Si tienes la prueba 2: copia todo encima y borra x16/temp.csv y
-  x16/x16.cfg (los ajustes empiezan de nuevo).
-- Pi 4: usa el HDMI que está junto a la alimentación.
+ESPAÑOL
+1. Copia todo a una tarjeta FAT32.
+2. Pon la ROM del X16 en x16/rom.bin (no va incluida: viene con x16-emulator,
+   github.com/X16Community/x16-emulator/releases).
+3. Enciende la Pi. F12 abre el menú: ahí se eligen discos, red y ajustes.
+En la Pi 4, usa el HDMI que está junto a la alimentación.
+La página web no tiene contraseña hasta que se la pongas en Red.
+Si se para al arrancar, crea x16/x16.cfg con una sola línea: net_mode=0
 
-CAMBIOS DE LA PRUEBA 5
-- Sistema > Acerca de x16metal: autores, agradecimientos y licencia.
+ENGLISH
+1. Copy everything to a FAT32 card.
+2. Put the X16 ROM in x16/rom.bin (not included: it comes with x16-emulator,
+   github.com/X16Community/x16-emulator/releases).
+3. Turn the Pi on. F12 opens the menu: disks, network and settings.
+On the Pi 4, use the HDMI connector next to the power socket.
+The web page has no password until you set one in Network.
+If it stops at start-up, create x16/x16.cfg with a single line: net_mode=0
 
-CAMBIOS DE LA PRUEBA 4
-- Menos trabajo en las escenas que copian imágenes (la chica del caballo),
-  un reloj que sube en cuanto hace falta y más margen para el sonido.
-- x16/temp.csv apunta el segundo exacto de cada hueco del sonido.
-
-LO NUEVO DE LA PRUEBA 3 (F12 abre el menú; Tab cambia de página; está en español e inglés)
-- Discos: además de una imagen .img, se puede elegir «La tarjeta de la Pi,
-  entera». El X16 ve entonces los ficheros de la tarjeta. Los de arranque
-  de la Pi no los puede cambiar ni borrar.
-- Máquina: hasta 2 MB de RAM, 65C816 y cartuchos .crt.
-- Imagen: líneas de barrido y volumen. Mandos: cuatro, con prueba y
-  asignación de botones.
-- Red: cable o WiFi (2,4 GHz). Pone en hora el X16 y da una página web para
-  pasar ficheros: http://x16metal.local/ o la dirección que sale en el menú.
-  No tiene contraseña hasta que se la pongas en esa misma página del menú.
-- Tarjetas: MIDI (suena sola, sin aparatos) y la serie y de red (módem).
-
-QUÉ PROBAR, POR ORDEN
-1. Second Reality entera. Escucha la chica del caballo: si el sonido se
-   corta, apunta en qué momento. Es normal que al final de esa escena la
-   música se apague y haya unos 2,5 segundos de silencio.
-   Si se corta, repítela con Sistema > Reloj de la Raspberry en «máximo».
-2. Planet X16 y Robots, y si el sonido va bien.
-3. ROBOTSMIDI: tiene que sonar la música por la tarjeta MIDI. Espera unos
-   segundos tras encender, mientras se cargan los sonidos.
-4. Discos > La tarjeta de la Pi, entera. En el X16: DOS"$" y cargar algo.
-5. Red: con cable, y después WiFi (Red > Elegir red WiFi; al acabar,
-   Inicio > Reiniciar la Raspberry). Abre la página web y sube un fichero.
-6. Módem: con la red puesta, carga x16/TERM.PRG desde Discos y escribe ATI.
-   Para llamar a una BBS: ATDT"direccion:puerto"
-7. Si tienes: un aparato MIDI por USB, un adaptador serie USB, una Pi 4.
-
-QUÉ MANDAR
-- x16/temp.csv: al acabar, abre el menú y espera 15 segundos antes de apagar.
-- Lo que falle, con una foto y diciendo en qué Pi y en qué punto de la lista.
-- Si se para al arrancar, puede ser la red: pon la tarjeta en el PC, crea
-  x16/x16.cfg con una sola línea, net_mode=0 (red apagada), y dinos si así va.
-
-La red en una Pi de verdad, el MIDI por USB o GPIO14 y el puerto serie no se
-han podido probar antes: es lo más fácil que falle.
+Telegram: https://t.me/x16MetalCircle

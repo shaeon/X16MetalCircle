@@ -1,126 +1,133 @@
-# x16metal — Commander X16 for the Raspberry Pi 3 and 4, bare metal
+# x16metal
 
-A bare-metal port of the [X16Community x16-emulator](https://github.com/X16Community/x16-emulator)
-built on [Circle](https://github.com/rsta2/circle) (via circle-stdlib), in the style of
-[ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle). No Linux, no SDL: the Pi boots straight into the emulator.
+[*Leer en español*](README_es.md)
 
-> **Status: test 5 (23-Dec-2026).** One card for the Pi 3 / 3B+ / Zero 2 W (`kernel8.img`) and the Pi 4 / 400 (`kernel8-rpi4.img`).
-> Checked in QEMU with ROM R49 (on its Pi 4 without USB or network). **Not yet checked on real boards**: WiFi, the Pi 4's network,
-> MIDI over USB and GPIO14, the USB serial adapter, and the sound and heat of this version.
+Bare-metal **Commander X16** emulator for the Raspberry Pi 3 and 4: a port of the [X16Community x16-emulator](https://github.com/X16Community/x16-emulator) on top of Rene Stange's [Circle](https://github.com/rsta2/circle) library, in the style of [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle).
 
-## What you get
+It does not need Linux: the Pi boots straight into the emulator from the SD card.
 
-* **Menu (F12 or gamepad Start+Select)**, in Spanish or English, in pages: Start, Disks, Machine, Picture, Pads, Network, Cards, System.
-  The emulator pauses while the menu is open.
-* **The X16's disk**, chosen in Disks:
-  * an **image** (`.img`, FAT32, as used by the X16 emulator). It is cached in RAM (default 256 MB) and read ahead in the background; writes are written back;
-  * **the Pi's own card**, whole: the X16 sees every file on it, with no image needed. The files the Pi needs to start, the ROM, the settings and
-    `firmware/` cannot be changed or deleted from the X16 (it gets a disk error), and `wpa_supplicant.conf` reads as zeros.
-    The card must be FAT32 with an MBR partition table. While it is lent, the web page can only read.
-* **Machine**: 8 KB to 2 MB of banked RAM, 65C02 or 65C816, cartridges (`.crt`) with their NVRAM saved, clock and its NVRAM kept, YM2151 interrupt,
-  optional effects in the middle of a line, keyboard layout.
-* **Network of the Pi** (cable or WiFi): the X16's clock is set from the internet, and a **web page** (`http://x16metal.local/` or the address shown in
-  the menu) uploads, downloads and deletes files and changes disks. It has no password until you set one (Network → Password): anyone on your network can use it.
-  It is plain HTTP: do not open it to the internet.
-* **MIDI card** (dual 16550 at $9F60): a General MIDI synthesizer inside the emulator (`x16/gm.sf2`, any `.sf2` works), a USB MIDI device, or GPIO14 (pin 8) at 31250 baud.
-* **Serial and network card** (TexElec's, at $9FE0): a modem with Zimodem-like AT commands over the Pi's network (`ATDT"host:port"`, `+++`, `ATH`; `ATA6400` waits for
-  calls on that port) and an RS-232 port through a USB serial adapter. `x16/TERM.PRG` is a very small terminal to try it.
-* **PRG loading**: the file is read into RAM at once and served to the X16's KERNAL through the emulator's IEEE `LOAD":*"` path; with *Run after load* it also types `RUN` (or the `SYS` start address) for you. Works with or without a disk image.
-* **Fast loading**: boot is not delayed by USB (it is initialised after the X16 is already running); the ROM can be built in;
-  and while the X16 drive LED is on (disk access) the emulation switches to warp speed automatically (Disks → fast loading).
-* **Four cores**
-  | core | job |
-  |---|---|
-  | 0 | USB, menu, SD card + disk cache service, page flipping, audio interrupt |
-  | 1 | the X16: 65C02, VIAs, SMC/I²C/RTC, VERA registers, audio mixing, pacing |
-  | 2, 3 | VERA renderers: each replays the VERA bus journal and draws every other band of 4 lines |
-* Audio over the 3.5 mm jack (PWM) or HDMI.
-* **Video**: always 640x480 @ 60 Hz (CEA VIC 1, `hdmi_group=1` / `hdmi_mode=1`, 1:1 pixels). Picture → picture format picks the **aspect flag** that is
-  sent to the monitor in the HDMI AVI InfoFrame (VIC = 1 in both cases), and it takes effect at once, no reboot:
-  * 4:3 — picture aspect ratio bits M1:M0 = 0:1;
-  * 16:9 — M1:M0 = 1:0, so the monitor/TV stretches the same 640x480 picture to 16:9 (pixels are no longer square).
-  The InfoFrame is patched in the HDMI controller's packet RAM only if the firmware's packet is a valid AVI InfoFrame (checksum verified); it is re-checked once a second.
-  If the monitor is in DVI mode there is no InfoFrame and the menu says *not available*. Some TVs ignore the flag for VIC 1.
-  HDMI audio needs a true HDMI signal: `hdmi_drive=2` and `hdmi_force_edid_audio=1` are in the shipped `config.txt` and are added automatically when you pick HDMI audio.
-* **Input**
-  * USB keyboard (F12 = menu).
-  * USB mouse: movement and 3 buttons plus wheel go to the X16's mouse port (programs enable it through the KERNAL `MOUSE_CONFIG`).
-  * USB gamepads / joysticks: four, hot-pluggable, each on the port you choose; the buttons can be tested and reassigned in the menu. Known pads (Xbox, PlayStation, Switch…) use their named buttons; *generic* HID
-    joysticks use button 1–8 = A B X Y L R Select Start. The D-pad, hat switch or left stick give the directions. Start+Select opens the menu.
-* **Speed**: the 65C02 core and memory map are built as one unit with RAM/ROM fast paths, the VERA data ports and I²C are not stepped
-  per access, and the VERA journal is published in batches. The Start page shows the load of the cores (100 % = the Pi cannot keep up with 8 MHz).
-* **Heat**
-  * *Clock*: the ARM clock is as low as the running program allows (System → clock: automatic / minimum / maximum). It starts at the
-    minimum, rises when the busiest core goes over 80 %, goes to the maximum when a frame ends late, and only comes down after 20 quiet seconds. System → temperature limit (75 °C) takes 100 MHz off every 2 s while it is too hot.
-  * *Unchanged frames* are not drawn again; `WAI` is skipped to the next device step; FX register writes do not redraw the line; the frame buffer is RGB565.
-  * Idle cores sleep in `WFE`; the YM2151 is not synthesised while it is silent.
-  * *Log*: `x16/temp.csv` gets a line every 10 s (temperature, clock, load of each core, late frames); it can be turned off in System.
-* **Smooth motion**: the X16 makes 59.52 frames per second and the display shows 60, so one frame was repeated about every two seconds. Picture → speed:
-  *follow the display* (default) measures the refresh and runs the X16 up to 0.8 % faster, one frame per refresh; *exact* keeps the real speed. The sound is resampled to match.
-* **Fast loading** (warp while the drive LED is on) only works for loads from BASIC: a program with its own IRQ handler or with sound keeps its speed.
+First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github.com/benitoss)). Improvements and current version: **Shaeon (Carlos Palmero)** ([shaeon](https://github.com/shaeon)).
 
-## SD card layout
+**Telegram group**: questions, tests and news at <https://t.me/x16MetalCircle>
+
+> **Status: test 5 (23 December 2026).** It is being tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
+
+## Thanks
+
+- To **Michael Steil** and the **X16Community**, for **x16-emulator**, the original emulator that this is a port of.
+- To **Frank van den Hoef**, for **VERA**, the X16's video and sound chip, and its emulation.
+- To **MooingLemur** (MIDI and serial cards) and **Stephen Horn** (cartridges).
+- To **Mike Chambers** and **Paul Robson**, for the 65C02 processor.
+- To **Aaron Giles**, for **ymfm**, the sound of the YM2151.
+- To **Rene Stange**, for **Circle**, on which everything is built, and to **Stephan Mühlstrasser**, for **circle-stdlib**.
+- To **David Murray** (The 8-Bit Guy), for the idea of the Commander X16.
+- To **Bernhard Schelling** and **Steve Folta** (**TinySoundFont**) and **Tim Brechbill** (**TimGM6mb**), for the MIDI synthesizer and its sounds.
+- To **Bo Zimmerman**, for **Zimodem**, the model for the modem.
+- To **Jouni Malinen** and others (**wpa_supplicant**) and **ChaN** (**FatFs**).
+- To the **RetroWiki** group (https://www.retrowiki.es), for their help and for keeping the community alive.
+- And to all who test it, report faults and help.
+
+The credits and the licence can also be seen in the emulator itself: F12, System, "About x16metal...".
+
+## What it does
+
+- **Menu** with F12 (or Start+Select on a gamepad), in Spanish and English, in pages: Home, Disks, Machine, Picture, Pads, Network, Cards and System. The X16 pauses while it is open.
+- **The X16's disk**, chosen in Disks:
+  - an **image** (`.img`, FAT32, the same as x16-emulator's), kept in RAM and read ahead in the background;
+  - or **the Pi's own card**, whole, with no image. The files the Pi needs to start, the ROM and the settings cannot be changed or deleted from the X16, and it cannot read the WiFi passwords. The card must be FAT32 with an MBR partition table.
+- **Machine**: up to 2 MB of banked RAM, 65C02 or 65C816, `.crt` cartridges with their NVRAM, the clock and its NVRAM, and the YM2151 interrupt.
+- **Programs**: `.prg` files loaded straight from the menu, and fast loading from BASIC.
+- **Picture**: 640×480 at 60 Hz, 4:3 or 16:9, scan lines. The X16 can follow the display's refresh (up to 0.8 % faster) so that motion is smooth, or keep its exact speed.
+- **Sound** through HDMI or the 3.5 mm jack, with volume.
+- **Keyboard, mouse and four USB gamepads**, each one on the port you choose, with a button test and reassignment.
+- **Network** by cable or 2.4 GHz WiFi: it sets the X16's clock, and has a **web page** (`http://x16metal.local/`, or the address in the menu) to upload, download and delete files and to change disks.
+  - **It has no password until you set one** (Network page): anyone on your network can use it. It is plain HTTP: do not open it to the internet.
+- **MIDI card** (at $9F60): with a General MIDI synthesizer inside the emulator (any `.sf2` file works), a USB MIDI device, or GPIO14 (pin 8) at 31250 baud.
+- **Serial and network card** (at $9FE0): a modem with AT commands over the Pi's network (`ATDT"host:port"`, `+++`, `ATH`; `ATA6400` waits for calls on that port), and an RS-232 port through a USB serial adapter. `x16/TERM.PRG` is a very small terminal to try it.
+- **Less heat**: the Pi's clock is only as fast as the program needs, with a temperature limit. `x16/temp.csv` logs temperature, clock and load, and the exact second of any gap in the sound (it can be turned off in System).
+
+## Install
+
+1. Get the card's files: from [Releases](../../releases) when there is one, from the latest build in [Actions](../../actions) ("Artifacts"; you need to be logged in to GitHub), or build them yourself (below).
+2. Copy them to a FAT32 card.
+3. Copy the **X16 ROM** as `x16/rom.bin`. It is **not included**: it is the `rom.bin` that comes with [x16-emulator's releases](https://github.com/X16Community/x16-emulator/releases) (tested with R49).
+4. Copy your disk images and programs anywhere on the card, and choose them with F12.
+
+On the Pi 4, use the HDMI connector next to the power socket.
+
+| Board | File |
+|---|---|
+| Pi 3, 3B+, Zero 2 W | `kernel8.img` |
+| Pi 4, 400 | `kernel8-rpi4.img` |
+
+The same card works in all of them.
+
+If it stops at start-up, it may be the network: put a file `x16/x16.cfg` on the card with a single line, `net_mode=0`, and tell us.
 
 ```
-bootcode.bin start*.elf fixup*.dat bcm2711*.dtb armstub8-rpi4.bin config.txt cmdline.txt
-kernel8.img kernel8-rpi4.img                                            (from ./build.sh → sdcard/)
-x16/rom.bin        X16 ROM, 512 KB  (not included — get it from the X16 releases; or put it in roms/ before building to embed it)
-x16/*.img          your disk images (any folder works)
-x16/*.prg          your programs
-x16/x16.cfg        written by the emulator (settings, last image)
-x16/nvram.bin      the memory of the X16's clock
-x16/gm.sf2         sounds of the MIDI synthesizer
-x16/TERM.PRG       a small terminal for the modem
-firmware/          firmware of the Pi's WiFi chip
+x16/rom.bin          the X16 ROM (you put it there)
+x16/gm.sf2           sounds of the MIDI synthesizer
+x16/TERM.PRG         small terminal for the modem
+x16/x16.cfg          settings (written by the emulator)
+x16/nvram.bin        memory of the X16's clock
+x16/temp.csv         temperature log
+firmware/            firmware of the Pi's WiFi chip
 wpa_supplicant.conf  your WiFi networks (written by the menu)
 ```
 
 ## Build
 
-Install the Arm GNU Toolchain (`aarch64-none-elf`, 13–15) and run `./build.sh`. It downloads circle-stdlib v21, builds newlib and
-Circle for the Pi 3 and the Pi 4 (multi-core on; `./build.sh 4` for just one), builds the emulator and writes `sdcard/`. Copy that folder to a FAT32 card.
-`make CIRCLESTDLIB=…` rebuilds just the emulator.
+With `aarch64-none-elf` GCC (13 to 15), git, make and network access the first time:
 
-## Testing (host)
+```
+./build.sh        # Pi 3 and Pi 4
+./build.sh 4      # only the Pi 4
+```
 
-`tests/host/run_tests.sh` builds the portable core with gcc and a tiny 65C02 test ROM (`tools/mkrom.py`) that sets up a
-bitmap layer and a line-interrupt raster effect, then checks:
+It downloads circle-stdlib v21 and the Pi's firmware, builds everything and leaves the card in `sdcard/`. If there is a `roms/rom.bin`, it is embedded in the kernel: do not share that kernel.
 
-* the disk cache (demand read, write-back) — **pass**;
-* one VERA renderer and two renderers produce bit-identical frames over repeated runs — **pass**;
-* the clock governor, the display synchronisation, the UARTs of the cards, and the protection of the Pi's card, attacking a FAT32 image — **pass**.
+`tests/host/run_tests.sh` runs the tests on a PC: the disk cache, the renderers, the clock, the synchronisation with the display, the cards' UARTs and the protection of the Pi's card. `tests/net/web_test.py` tries the web page of a running emulator.
 
-`tests/net/web_test.py` tries the web page of a running emulator.
+## How it works
+
+| Core | Job |
+|---|---|
+| 0 | USB, menu, SD card, network and sound output |
+| 1 | the X16: processor, chips and sound |
+| 2 and 3 | drawing: each one replays what the X16 sends to VERA and draws half of the lines |
+
+More in [`docs/PORTING.md`](docs/PORTING.md), with the changes from x16-emulator. Work notes (in Spanish): [`PROGRESO.md`](PROGRESO.md).
 
 ## Known gaps
 
-* Pi 4: use the HDMI connector next to the power socket. The 16:9 flag is written only when chosen.
-* The PRG/IEEE path (Load PRG file) was not tried with the real ROM.
-* Device stepping is batched (≤ 24 CPU clocks): a timer-driven IRQ can arrive up to ~3 µs late. All I/O accesses are exact.
-* Not ported: debugger, GIF/WAV capture, host file system (`-fsroot`), screenshots.
-* MIDI input works only with a USB device. WiFi is 2.4 GHz only.
-* Interlaced/NTSC VERA output modes are rendered but untested with the two-renderer split.
-* The network, the sound output and the disk cache size change after restarting the Pi (the menu says so); RAM size and processor reset the X16.
+- Not ported from x16-emulator: debugger, GIF and WAV capture, host file system and screenshots.
+- MIDI input works only with a USB device.
+- The interlaced and NTSC modes of VERA are hardly tested.
+- An interrupt from a timer can arrive up to 3 µs late.
+- The network, the sound output and the disk cache size change after restarting the Pi (the menu says so).
 
-See `docs/PORTING.md` for the architecture and the list of changes against upstream.
+## AI assistance and resources
 
-## Authors and thanks
+Parts of this emulator were developed with the assistance of Claude (Anthropic), used for code, tests, debugging and documentation. Access to Claude was provided by Advanced Computer Trading, S.L. (actsl.com), which also authorises the publication of this work under the license below. Design decisions and final review: Shaeon (Carlos Palmero). Tests on real hardware: Fernando Mosquera.
 
-First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github.com/benitoss)).
-Improvements and current version: **Shaeon (Carlos Palmero)** ([shaeon](https://github.com/shaeon)).
+## License
 
-Thanks to Michael Steil and the X16Community (x16-emulator), Frank van den Hoef (VERA), MooingLemur (MIDI and serial cards), Stephen Horn (cartridges),
-Mike Chambers and Paul Robson (65C02), Aaron Giles (ymfm), René Stange (Circle), Stephan Mühlstrasser (circle-stdlib), David Murray (the Commander X16),
-Bernhard Schelling and Steve Folta (TinySoundFont), Tim Brechbill (TimGM6mb), Bo Zimmerman (Zimodem), Jouni Malinen and others (wpa_supplicant),
-ChaN (FatFs), the RetroWiki group, and all who test it. The same list is in the menu: System → About x16metal (`src/about.h`).
+Copyright (C) 2026 Fernando Mosquera and Shaeon (Carlos Palmero).
 
-## Licence
+This program is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License** as published by the Free Software Foundation, either **version 3** of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
-x16metal glue: GPL-3.0-or-later. Upstream emulator: BSD 2-clause (`x16core/LICENSE.x16emu`); ymfm: BSD (`x16core/ymfm/LICENSE`);
-Circle/circle-stdlib: GPL-3.0 / their own licences; wpa_supplicant: BSD; TinySoundFont: MIT (`x16core/tsf/LICENSE`).
-`extras/gm.sf2` is TimGM6mb by Tim Brechbill, GPL-2 (`extras/gm.sf2-LICENSE.txt`). The WiFi firmware is from
-[RPi-Distro/firmware-nonfree](https://github.com/RPi-Distro/firmware-nonfree) (Broadcom/Cypress, not free software, only for the Pi's chip).
+Third-party code keeps its own copyright notices and licenses:
 
-## AI assistance
+- x16-emulator: BSD 2-Clause ([`x16core/LICENSE.x16emu`](x16core/LICENSE.x16emu)).
+- ymfm: BSD 3-Clause ([`x16core/ymfm/LICENSE`](x16core/ymfm/LICENSE)).
+- TinySoundFont: MIT ([`x16core/tsf/LICENSE`](x16core/tsf/LICENSE)).
+- Circle: GPL v3; wpa_supplicant: BSD (both downloaded by `build.sh`).
+- TimGM6mb (`extras/gm.sf2`): GPL v2 ([`extras/gm.sf2-LICENSE.txt`](extras/gm.sf2-LICENSE.txt)).
 
-The changes of tests 1 to 5 were made with the help of Claude (Anthropic).
+The Raspberry Pi firmware and the WiFi firmware are downloaded by `build.sh`, are not free software and keep their own licences. The X16 ROM is not included and belongs to its authors.
+
+## Disclaimer
+
+This project is provided **"as is", without warranty of any kind**, express or implied, including but not limited to the warranties of merchantability and fitness for a particular purpose. In no event shall the authors or contributors be liable for any claim, damages or other liability arising from the use of this software, of the hardware it runs on, or of any connected equipment (including anything wired to the GPIO pins). Use it at your own risk.
+
+Commander X16 and Raspberry Pi are trademarks of their respective owners. This project is not affiliated with or endorsed by them.
