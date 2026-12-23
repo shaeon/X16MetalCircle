@@ -8,7 +8,7 @@
 #include <strings.h>
 
 // Carpetas de la raíz cuyo contenido también es del sistema
-static const char *s_SystemTrees[] = {"overlays", "firmware"};
+static const char *s_SystemTrees[] = {"overlays", "firmware", "certs", "update"};
 
 // Carpetas de la raíz que usa el emulador: ellas no se tocan, su contenido sí
 static const char *s_SystemFolders[] = {"x16"};

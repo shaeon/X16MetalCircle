@@ -62,7 +62,7 @@ for R in $TARGETS; do
 	JOBS="$JOBS" "$ROOT/tools/circle/patch_circle.sh" "$C" >> "$S/circle.log" 2>&1 || { tail -40 "$S/circle.log"; exit 1; }
 	# each model has its own objects
 	B="$WORK/x16-r$R"; [ "$QEMU" = 1 ] && B="$B-qemu"; mkdir -p "$B"
-	for D in Makefile src x16core shim tools roms; do [ -e "$ROOT/$D" ] && cp -au "$ROOT/$D" "$B/"; done
+	for D in Makefile src x16core shim tools roms third_party; do [ -e "$ROOT/$D" ] && cp -au "$ROOT/$D" "$B/"; done
 	[ "$QEMU" = 1 ] && ! grep -q X16_QEMU "$B/Makefile" && echo "DEFINE += -DX16_QEMU" >> "$B/Makefile"
 	make -C "$B" CIRCLESTDLIB="$S" -j"$JOBS"
 	if [ "$QEMU" = 1 ]; then mkdir -p "$ROOT/qemu"; cp "$B/$KERNEL" "$ROOT/qemu/"; else cp "$B/$KERNEL" "$OUT/"; fi
@@ -84,6 +84,7 @@ for f in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat LICENCE.broadcom
 		{ rm -f "$FW/$f"; echo "WARNING: download $f by hand into $FW"; continue; }
 	cp "$FW/$f" "$OUT/"
 done
+mkdir -p "$OUT/certs"; cp "$ROOT/boot/certs/cacert.pem" "$OUT/certs/"
 mkdir -p "$OUT/firmware"; cp "$WFW"/brcmfmac434* "$OUT/firmware/" 2>/dev/null || true
 cp "$ROOT"/extras/gm.sf2* "$ROOT/tools/term/TERM.PRG" "$OUT/x16/"
 [ -f "$ROOT/roms/rom.bin" ] && cp "$ROOT/roms/rom.bin" "$OUT/x16/"

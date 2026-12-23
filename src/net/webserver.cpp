@@ -13,6 +13,7 @@
 #include "logring.h"
 #include "../exclusions.h"
 #include "../menu.h"
+#include "../update/update.h"
 #include "../version.h"
 #include <circle/bcmrandom.h>
 #include <circle/sched/scheduler.h>
@@ -235,6 +236,13 @@ static bool ProtectedFolder (const char *pDir)
 	CString Real;
 	RealPath (pDir, &Real);
 	return WebProtect () && (WebIsSystemFolder (Real) || WebIsSystemFolder (pDir));
+}
+
+// Por qué no se puede escribir ahora en la tarjeta (0: sí se puede)
+static const char *CardTaken (void)
+{
+	return   CUpdate::Get ()->IsBusy () ? T ("Se está actualizando: espera a que termine")
+	       : plat_card_lent () ? T (CARD_LENT) : 0;
 }
 
 // Código de seguridad: va en todos los enlaces y formularios de la página, y
@@ -668,9 +676,13 @@ THTTPStatus CX16Web::GetContent (const char *pPath, const char *pParams, const c
 	{
 		Message = T ("La web está en modo solo lectura");
 	}
-	else if (bChanges && strcmp (pPath, "/config") != 0 && strcmp (pPath, "/pi") != 0 && plat_card_lent ())
+	else if (bChanges && strcmp (pPath, "/config") != 0 && strcmp (pPath, "/pi") != 0 && CardTaken () != 0)
 	{
-		Message = T (CARD_LENT);
+		Message = CardTaken ();
+	}
+	else if (CUpdate::Get ()->IsBusy () && (bChanges || strcmp (pPath, "/load") == 0 || strcmp (pPath, "/x16") == 0))
+	{
+		Message = CardTaken ();
 	}
 	else if (strcmp (pPath, "/x16") == 0)
 	{
@@ -1251,9 +1263,9 @@ boolean CX16Web::UploadBegin (const char *pPath, const char *pParams, const char
 		m_UploadError = T ("La web está en modo solo lectura");
 		return FALSE;
 	}
-	if (plat_card_lent ())
+	if (CardTaken () != 0)
 	{
-		m_UploadError = T (CARD_LENT);
+		m_UploadError = CardTaken ();
 		return FALSE;
 	}
 
@@ -1586,9 +1598,9 @@ boolean CX16Web::EditBegin (const char *pParams, const char *pFormData)
 		return FALSE;
 	}
 	m_EditRel = Rel;
-	if (plat_card_lent ())
+	if (CardTaken () != 0)
 	{
-		m_UploadError = T (CARD_LENT);
+		m_UploadError = CardTaken ();
 		return FALSE;
 	}
 	if (EditModeFor (Rel) != 2)

@@ -72,7 +72,7 @@ CKernel::CKernel(void)
 	m_Throttle(CPUSpeedLow),              /* the governor raises it when needed */
 	m_pDisplay(0),
 	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
-	m_nMHz(0), m_bResting(false), m_nBootMode(0), m_nTemp(0), m_nLate(0), m_nUnder(0), m_nOver(0), m_nGlitchLines(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
+	m_nMHz(0), m_bResting(false), m_bUpdating(false), m_bUpdateAsked(false), m_nBootMode(0), m_nTemp(0), m_nLate(0), m_nUnder(0), m_nOver(0), m_nGlitchLines(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
 	m_nNVRAMAge(0), m_nSeconds(0), m_bTimeKnown(false), m_nSerialBaud(0), m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
@@ -161,9 +161,11 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 	/* with the menu open the X16 is stopped: the minimum clock is enough. On leaving, back
 	 * to what the program needed */
 	bool bRest = machine_is_paused();
-	if (bRest != m_bResting) {
+	bool bUpdating = m_Update.IsRunning();
+	if (bRest != m_bResting || (bRest && bUpdating != m_bUpdating)) {
 		m_bResting = bRest;
-		SetClock(bRest ? m_Governor.min : m_Governor.cur);
+		m_bUpdating = bUpdating;
+		SetClock(!bRest ? m_Governor.cur : bUpdating ? m_Governor.cap : m_Governor.min);
 		m_pMenu->Info.mhz = m_nMHz;
 	}
 	unsigned nElapsed = nTicks - m_nTickLoad;
@@ -287,6 +289,10 @@ void CKernel::WebRequest(void)
 	if (!WebTakeRequest(&Request)) {
 		return;
 	}
+	if (m_Update.IsBusy()) {
+		WebRequestDone(L("Se está actualizando: espera a que termine", "An update is being installed: wait until it ends"));
+		return;
+	}
 	const char *r = Request;
 	bool ok = true, leave = false;
 	if (!strncmp(r, "!open=", 6)) {
@@ -353,6 +359,10 @@ void CKernel::Housekeeping(void)
 	}
 	m_bTimeKnown = valid;
 	m_Net.Process();
+	if (m_Settings.upd_boot && !m_bUpdateAsked && m_Net.IsRunning()) {
+		m_bUpdateAsked = true;
+		m_Update.Check();                 /* a new version shows up in the menu */
+	}
 	static char text[LOGGER_BUFSIZE];         /* Circle keeps 16 KB of log: the web page has more */
 	int n = m_Logger.Read(text, sizeof text, TRUE);
 	if (n > 0) LogRing()->Append(text, (unsigned) n);
@@ -456,6 +466,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	m_pInput = new CX16Input(&m_USB, &m_Settings);
 	m_pMenu = new CX16Menu(d, m_pInput, &m_Settings, CFG_FILE);
 	WebSetMenu(m_pMenu, &m_Settings);
+	m_Update.Init();
 	m_Exclusions.Load();
 	m_pMenu->Info.boot_mode = m_nBootMode;
 	HostTimeZone(m_Settings.tz, m_Settings.dst);
@@ -497,6 +508,8 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		int old = 0;
 		if (fscanf(f, "%d", &old) == 1) m_pMenu->ConfirmDisplay(old);
 		fclose(f);
+	} else if (m_Update.GetUnfinished()[0]) {
+		m_pMenu->UpdateUnfinished();
 	}
 	unsigned tickPoll = CTimer::Get()->GetTicks(), tickAspect = tickPoll;
 	m_nTickLoad = m_nTickTherm = m_nTickLog = tickPoll;
@@ -528,7 +541,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		m_MIDI.PollDevices();
 		PollSerial();
 		if (m_pInput->MenuToggleRequested()) {
-			if (m_pMenu->IsOpen()) {
+			if (m_Update.IsBusy()) {
+				/* it has to end first */
+			} else if (m_pMenu->IsOpen()) {
 				m_pMenu->Close();
 			} else {
 				m_pMenu->Open();

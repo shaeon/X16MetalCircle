@@ -48,12 +48,21 @@ jobs:
           test -s sdcard/kernel8.img && test -s sdcard/kernel8-rpi4.img && test -s sdcard/start.elf && test -s sdcard/start4.elf
           cp LICENSE LEEME.txt sdcard/
 
+      # El nombre del zip es el que busca la actualización (src/update/updater.cpp)
       - name: Zip de la tarjeta
-        run: cd sdcard && zip -qr -X ../X16MetalCircle-sd.zip .
+        id: version
+        run: |
+          v=$(sed -n 's/.*X16METAL_VERSION  *"\(.*\)".*/\1/p' src/version.h)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF#refs/tags/v}" != "$GITHUB_REF" ] && [ "${GITHUB_REF#refs/tags/v}" != "$v" ]; then
+            echo "La etiqueta y src/version.h ($v) no coinciden"; exit 1
+          fi
+          test -s sdcard/certs/cacert.pem
+          cd sdcard && zip -qr -X "../X16MetalCircle-$v-sd.zip" .
 
       - uses: actions/upload-artifact@v6
         with:
-          name: X16MetalCircle-sd
+          name: X16MetalCircle-${{ steps.version.outputs.version }}-sd
           path: sdcard/
 
       - name: Borrador de release (solo con etiquetas vX.YY)
@@ -61,5 +70,5 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           draft: true
-          name: X16MetalCircle ${{ github.ref_name }}
-          files: X16MetalCircle-sd.zip
+          name: X16MetalCircle ${{ steps.version.outputs.version }}
+          files: X16MetalCircle-${{ steps.version.outputs.version }}-sd.zip

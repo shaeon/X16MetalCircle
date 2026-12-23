@@ -46,6 +46,7 @@ Los créditos y la licencia también se ven en el propio emulador: F12, Sistema,
   - **registro** (apagado de fábrica): lo que apunta el emulador y una prueba de velocidad de la red.
   - Los ficheros que necesita la Pi están ocultos y protegidos, y los que tienen contraseñas ni se ven ni se bajan. Lo que deja hacer la web se elige en la página Red.
   - **No tiene contraseña hasta que se la pongas** (página Red): cualquiera de tu red puede usarla. Va por HTTP sin cifrar: no la abras a internet.
+- **Actualización desde GitHub** (página Sistema): busca la última versión publicada aquí, la descarga por HTTPS comprobando que es GitHub, revisa el paquete entero y copia solo lo que cambia. Tus ajustes, la ROM, los discos y los programas no se tocan; si `config.txt` o `excluir.txt` traen cambios, el nuevo queda al lado como `.nuevo`. También puede buscar sola al arrancar (apagado de fábrica) y volver a la versión anterior.
 - **Tarjeta MIDI** (en $9F60): con un sintetizador General MIDI dentro del emulador (vale cualquier fichero `.sf2`), un aparato MIDI por USB, o GPIO14 (pin 8) a 31250 baudios.
 - **Tarjeta serie y de red** (en $9FE0): un módem con órdenes AT por la red de la Pi (`ATDT"direccion:puerto"`, `+++`, `ATH`; `ATA6400` espera llamadas en ese puerto) y un puerto RS-232 con un adaptador serie USB. `x16/TERM.PRG` es un terminal mínimo para probarlo.
 - **Menos calor**: el reloj de la Pi va solo a lo que pide el programa, con un límite de temperatura. `x16/temp.csv` apunta temperatura, reloj y carga, y el segundo exacto de cada hueco del sonido (apagado de fábrica: se enciende en Sistema).
@@ -76,6 +77,8 @@ x16/x16.cfg          ajustes (los escribe el emulador)
 x16/nvram.bin        memoria del reloj del X16
 x16/temp.csv         registro de temperatura
 excluir.txt          ficheros que no se enseñan en el menú ni en la web
+certs/               certificados para comprobar que es GitHub
+update/              paquetes de la versión instalada y la anterior
 firmware/            firmware del chip WiFi de la Pi
 wpa_supplicant.conf  tus redes WiFi (las escribe el menú)
 ```
@@ -91,7 +94,7 @@ Con GCC para `aarch64-none-elf` (del 13 al 15), git, make y conexión a internet
 
 Descarga circle-stdlib v21 y el firmware de la Pi, lo compila todo y deja la tarjeta en `sdcard/`. Si hay un `roms/rom.bin`, queda dentro del kernel: ese kernel no lo compartas.
 
-`tests/host/run_tests.sh` pasa las pruebas en un PC: la caché del disco, los dibujantes, el reloj, la sincronización con la pantalla, los UART de las tarjetas y la protección de la tarjeta de la Pi. `tests/net/web_test.py` prueba la página web de un emulador en marcha.
+`tests/host/run_tests.sh` pasa las pruebas en un PC: la caché del disco, los dibujantes, el reloj, la sincronización con la pantalla, los UART de las tarjetas la protección de la tarjeta de la Pi y la instalación de actualizaciones. `tests/net/update_server.py` hace de GitHub para probarlas en QEMU. `tests/net/web_test.py` prueba la página web de un emulador en marcha.
 
 ## Cómo funciona
 
@@ -126,6 +129,7 @@ El código de terceros conserva sus avisos de copyright y sus licencias:
 - x16-emulator: BSD de 2 cláusulas ([`x16core/LICENSE.x16emu`](x16core/LICENSE.x16emu)).
 - ymfm: BSD de 3 cláusulas ([`x16core/ymfm/LICENSE`](x16core/ymfm/LICENSE)).
 - TinySoundFont: MIT ([`x16core/tsf/LICENSE`](x16core/tsf/LICENSE)).
+- Mbed TLS: Apache 2.0 o GPL v2 o posterior ([`third_party/mbedtls/LICENSE`](third_party/mbedtls/LICENSE)). Los certificados raíz (`boot/certs/cacert.pem`) son los de Mozilla: MPL 2.0.
 - Circle: GPL v3; wpa_supplicant: BSD (los descarga `build.sh`).
 - TimGM6mb (`extras/gm.sf2`): GPL v2 ([`extras/gm.sf2-LICENSE.txt`](extras/gm.sf2-LICENSE.txt)).
 

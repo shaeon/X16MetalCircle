@@ -60,3 +60,8 @@ sh $R/tests/host/test_cardguard.sh
 # the UARTs of the expansion cards
 gcc -std=gnu11 -O1 -Wall -Wextra -fsanitize=address,undefined -I$R/src $R/tests/host/test_uart.c $R/src/uart16550.c -o uart_test
 ./uart_test && echo "PASS: UART 16550"
+
+# installing an update from the package of a release
+g++ -std=c++17 -O1 -w -fsanitize=address,undefined -I$R/tests/host/stubs -I$R/src/update $R/tests/host/test_update.cpp $R/src/update/updater.cpp $R/src/update/zipfile.cpp $R/src/update/inflate.cpp -o update_test
+./update_test > update.log || { grep FALLO update.log; exit 1; }
+echo "PASS: updates ($(grep -c ^ok update.log) checks)"

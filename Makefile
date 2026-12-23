@@ -11,7 +11,9 @@ SRC_OBJS = src/main.o src/kernel.o src/display.o src/input.o src/menu.o src/sett
            src/audio_out.o src/platform_circle.o src/machine.o src/render_core.o \
            src/imgcache.o src/fileio.o src/ieee_prg.o src/roms.o \
            src/idle.o src/governor.o src/framesync.o src/hdmi_aspect.o src/cardguard.o src/uart16550.o src/midicard.o src/serialcard.o src/net/modem.o src/midiio.o src/hosttime.o src/summertime.o \
-           src/net/network.o src/net/webserver.o src/net/webtext.o src/net/filecopy.o src/net/logring.o src/net/webdaemon.o src/net/netstats.o src/net/webfiles.o src/net/wificonfig.o
+           src/net/network.o src/net/webserver.o src/net/webtext.o src/net/filecopy.o src/net/logring.o src/net/webdaemon.o src/net/netstats.o src/net/webfiles.o src/net/wificonfig.o \
+           src/update/update.o src/update/updater.o src/update/updatefs.o src/update/zipfile.o src/update/inflate.o \
+           src/update/httpsclient.o src/update/circleglue.o
 
 # upstream x16-emulator core (see docs/PORTING.md for what was changed)
 CORE_OBJS = x16core/audio.o x16core/cartridge.o x16core/i2c.o x16core/iso_8859_15.o \
@@ -21,13 +23,19 @@ CORE_OBJS = x16core/audio.o x16core/cartridge.o x16core/i2c.o x16core/iso_8859_1
             x16core/video.o x16core/video_render.o x16core/video_render_c1.o \
             x16core/cpu_unity.o x16core/ymglue.o x16core/ymfm/ymfm_opm.o
 
-OBJS = $(SRC_OBJS) $(CORE_OBJS)
+# Mbed TLS (HTTPS, for the updates): all of it is compiled; what is not configured is empty
+TLS_OBJS = $(patsubst %.c,%.o,$(wildcard third_party/mbedtls/library/*.c))
+third_party/mbedtls/library/ctr_drbg.o: CFLAGS += -Wno-array-bounds
+
+OBJS = $(SRC_OBJS) $(CORE_OBJS) $(TLS_OBJS)
 
 include $(CIRCLEHOME)/Rules.mk
 
 C_STANDARD = -std=gnu11
 INCLUDE := $(CIRCLE_STDLIB_INCLUDES) $(INCLUDE)
 INCLUDE += -I shim -I x16core -I x16core/cpu -I x16core/ymfm -I src -I $(CIRCLEHOME)/addon
+INCLUDE += -I third_party/mbedtls/include -I third_party/mbedtls
+DEFINE += -DMBEDTLS_CONFIG_FILE='"zxmc_config.h"'
 OPTIMIZE = -O3
 # the emulator core is plain C with its own warnings policy
 CFLAGS += -Wno-unused-function -Wno-unused-variable -Wno-parentheses

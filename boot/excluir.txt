@@ -30,5 +30,6 @@
 /README*.md
 /overlays/
 
-# Firmware de la WiFi / WiFi firmware
+# Firmware de la WiFi y certificados de HTTPS / WiFi firmware and HTTPS certificates
 /firmware/
+/certs/

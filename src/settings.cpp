@@ -47,7 +47,7 @@ static const TKey KEYS[] = {
 	NUM(web_protect, 0, 1, 1), NUM(web_config, 0, 1, 1), NUM(web_edit, 0, 1, 1), NUM(web_log, 0, 1, 0), NUM(tcp_win, 10, 44, 10),
 	NUM(midi_addr, 0, 0x9ff0, 0x9f60), NUM(midi_out, 0, 2, 0), NUM(midi_volume, 0, 100, 70), STR(sf2, "SD:/x16/gm.sf2"),
 	NUM(ser_addr, 0, 0x9ff0, 0x9fe0),
-	NUM(therm_limit, 0, 84, 75), NUM(clock_mode, 0, 2, 0), NUM(therm_log, 0, 1, 0),
+	NUM(therm_limit, 0, 84, 75), NUM(clock_mode, 0, 2, 0), NUM(therm_log, 0, 1, 0), NUM(upd_boot, 0, 1, 0),
 };
 #define NKEYS (sizeof KEYS / sizeof KEYS[0])
 

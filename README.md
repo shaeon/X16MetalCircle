@@ -46,6 +46,7 @@ The credits and the licence can also be seen in the emulator itself: F12, System
   - **log** (off by default): what the emulator writes down, and a speed test of the network.
   - The files that the Pi needs are hidden and protected, and those with passwords can neither be seen nor downloaded. What the web page allows is chosen in the Network page.
   - **It has no password until you set one** (Network page): anyone on your network can use it. It is plain HTTP: do not open it to the internet.
+- **Updates from GitHub** (System page): it looks for the last version published here, downloads it over HTTPS making sure that it is GitHub, checks the whole package and copies only what changes. Your settings, the ROM, disks and programs stay as they are; if `config.txt` or `excluir.txt` bring changes, the new one is left beside yours as `.nuevo`. It can also look by itself when starting (off by default) and go back to the version before.
 - **MIDI card** (at $9F60): with a General MIDI synthesizer inside the emulator (any `.sf2` file works), a USB MIDI device, or GPIO14 (pin 8) at 31250 baud.
 - **Serial and network card** (at $9FE0): a modem with AT commands over the Pi's network (`ATDT"host:port"`, `+++`, `ATH`; `ATA6400` waits for calls on that port), and an RS-232 port through a USB serial adapter. `x16/TERM.PRG` is a very small terminal to try it.
 - **Less heat**: the Pi's clock is only as fast as the program needs, with a temperature limit. `x16/temp.csv` logs temperature, clock and load, and the exact second of any gap in the sound (off by default: it is turned on in System).
@@ -76,6 +77,8 @@ x16/x16.cfg          settings (written by the emulator)
 x16/nvram.bin        memory of the X16's clock
 x16/temp.csv         temperature log
 excluir.txt          files not shown in the menu or the web page
+certs/               certificates to make sure that it is GitHub
+update/              packages of the installed version and the one before
 firmware/            firmware of the Pi's WiFi chip
 wpa_supplicant.conf  your WiFi networks (written by the menu)
 ```
@@ -91,7 +94,7 @@ With `aarch64-none-elf` GCC (13 to 15), git, make and network access the first t
 
 It downloads circle-stdlib v21 and the Pi's firmware, builds everything and leaves the card in `sdcard/`. If there is a `roms/rom.bin`, it is embedded in the kernel: do not share that kernel.
 
-`tests/host/run_tests.sh` runs the tests on a PC: the disk cache, the renderers, the clock, the synchronisation with the display, the cards' UARTs and the protection of the Pi's card. `tests/net/web_test.py` tries the web page of a running emulator.
+`tests/host/run_tests.sh` runs the tests on a PC: the disk cache, the renderers, the clock, the synchronisation with the display, the cards' UARTs the protection of the Pi's card and the installation of updates. `tests/net/update_server.py` stands in for GitHub to try them in QEMU. `tests/net/web_test.py` tries the web page of a running emulator.
 
 ## How it works
 
@@ -126,6 +129,7 @@ Third-party code keeps its own copyright notices and licenses:
 - x16-emulator: BSD 2-Clause ([`x16core/LICENSE.x16emu`](x16core/LICENSE.x16emu)).
 - ymfm: BSD 3-Clause ([`x16core/ymfm/LICENSE`](x16core/ymfm/LICENSE)).
 - TinySoundFont: MIT ([`x16core/tsf/LICENSE`](x16core/tsf/LICENSE)).
+- Mbed TLS: Apache 2.0 or GPL v2 or later ([`third_party/mbedtls/LICENSE`](third_party/mbedtls/LICENSE)). The root certificates (`boot/certs/cacert.pem`) are Mozilla's: MPL 2.0.
 - Circle: GPL v3; wpa_supplicant: BSD (both downloaded by `build.sh`).
 - TimGM6mb (`extras/gm.sf2`): GPL v2 ([`extras/gm.sf2-LICENSE.txt`](extras/gm.sf2-LICENSE.txt)).
 

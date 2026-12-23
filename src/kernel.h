@@ -33,6 +33,7 @@
 
 #include "version.h"
 #include "exclusions.h"
+#include "update/update.h"
 
 class CKernel;
 
@@ -110,6 +111,7 @@ private:
 	CSerialDevice  *m_pSerial;
 	CLogger         m_Logger;
 	CUSBHCIDevice   m_USB;
+	CUpdate         m_Update;           /* new versions from GitHub */
 	CExclusions     m_Exclusions;       /* files not to be shown (excluir.txt) */
 	CScheduler      m_Scheduler;        /* the network's tasks share core 0 with the main loop */
 	CNetworkManager m_Net;
@@ -128,6 +130,8 @@ private:
 	governor_t      m_Governor;
 	unsigned        m_nMHz;             /* measured clock */
 	bool            m_bResting;         /* menu open: clock at the minimum */
+	bool            m_bUpdating;        /* ...except while an update is on its way */
+	bool            m_bUpdateAsked;
 	int             m_nBootMode;        /* HDMI mode that the Pi started with */
 	unsigned        m_nTemp;
 	unsigned        m_nLoad[3];         /* %: machine core, renderers */

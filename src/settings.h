@@ -62,6 +62,7 @@ struct TSettings {
 	/* system */
 	int      therm_limit;     /* SoC temperature (C) above which the CPU slows down; 0 = off */
 	int      clock_mode;      /* ARM clock: 0 = automatic, 1 = minimum, 2 = maximum */
+	int      upd_boot;        /* look for a new version once the network is up */
 	int      therm_log;       /* temperature, clock and load to SD:/x16/temp.csv */
 };
 

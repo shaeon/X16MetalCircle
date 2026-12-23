@@ -32,6 +32,8 @@ public:
 
 	/* after a change of the HDMI mode: 15 seconds to press a key, or the old one comes back */
 	void ConfirmDisplay(int nOldMode);
+	/* an update was left half done: offer to finish it */
+	void UpdateUnfinished(void);
 	bool DisplayReverted(void) const { return m_bReverted; }
 	bool PowerOff(void) const { return m_bPowerOff; }       /* (when Step() returns TRUE) */
 
@@ -50,7 +52,7 @@ public:
 	enum TPage { PgHome, PgDisks, PgMachine, PgPicture, PgPads, PgNet, PgCards, PgSystem, PgCount };
 
 private:
-	enum TScreen { ScrPage, ScrBrowse, ScrText, ScrPadTest, ScrPadMap, ScrDate, ScrWiFi, ScrAbout, ScrConfirm };
+	enum TScreen { ScrPage, ScrBrowse, ScrText, ScrPadTest, ScrPadMap, ScrDate, ScrWiFi, ScrAbout, ScrConfirm, ScrUpdate };
 	enum TBrowse { BrowseImage, BrowsePrg, BrowseCart, BrowseSF2 };
 	enum TKind { KInfo, KAction, KValue, KOff, KSep };      /* KOff: of no use now, in grey */
 	struct TRow { int id; TKind kind; char label[60]; char value[80]; const char *help; };
@@ -92,6 +94,13 @@ private:
 	void DrawWiFi(void);
 	void DrawAbout(void);
 	void DrawConfirm(void);
+	void DrawUpdate(void);
+	/* the update: what it shows now, the answers to choose from and what they do */
+	enum TUpdStep { UpdRun, UpdConfirm, UpdList, UpdPartial };
+	int  UpdateAnswers(const char *answer[], int max);
+	void OpenUpdate(TUpdStep step);
+	void NavUpdate(TNavKey k);
+	void StepUpdate(void);
 	void Status(const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 	void StartBrowse(TBrowse what);
@@ -145,6 +154,12 @@ private:
 	int m_nPadStep;               /* button being asked for */
 	unsigned m_nPadHeld;
 	TPadMap m_NewMap;
+
+	TUpdStep m_UpdStep;
+	char m_UpdList[12][24];       /* (CUpdate::MAX_PACKAGES, VERSION_LEN) */
+	int m_nUpdList;
+	char m_UpdTarget[24];
+	unsigned m_nUpdDone;          /* when it ended, to restart soon after */
 
 	int m_Date[5];                /* day, month, year, hour, minute */
 

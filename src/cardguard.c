@@ -133,7 +133,8 @@ static bool ends(const char *s, const char *with)
 static int boot_file(const char *name, bool dir)             /* in the root: 0 = free */
 {
 	if (dir) {
-		return !strcasecmp(name, "overlays") || !strcasecmp(name, "firmware") ? DATA : 0;
+		return !strcasecmp(name, "overlays") || !strcasecmp(name, "firmware") || !strcasecmp(name, "certs")
+		       || !strcasecmp(name, "update") ? DATA : 0;
 	}
 	if (starts(name, "wpa_supplicant.conf")) {               /* and its .bak */
 		return DATA | HIDE;

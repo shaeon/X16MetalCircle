@@ -10,6 +10,8 @@
  */
 #include "menu.h"
 #include "exclusions.h"
+#include "version.h"
+#include "update/update.h"
 #include "about.h"
 #include "lang.h"
 #include <stdio.h>
@@ -51,7 +53,8 @@ enum {                                    /* rows */
 	R_NETMODE, R_WIFI, R_TIMENET, R_DATE, R_TZ, R_DST, R_WEB, R_WEBPASS, R_HOSTNAME,
 	R_MIDI, R_MIDIOUT, R_SF2, R_MIDIVOL, R_SERIAL,
 	R_LANG, R_CLOCK, R_THERM, R_LOG, R_ABOUT, R_POWEROFF,
-	R_HDMI, R_SHARP, R_INTSCALE, R_PROTECT, R_WEBCONFIG, R_WEBEDIT, R_WEBLOG, R_TCPWIN
+	R_HDMI, R_SHARP, R_INTSCALE, R_PROTECT, R_WEBCONFIG, R_WEBEDIT, R_WEBLOG, R_TCPWIN,
+	R_UPDATE, R_UPDPKG, R_UPDBOOT
 };
 
 CX16Menu::CX16Menu(CX16Display *d, CX16Input *i, TSettings *s, const char *cfg)
@@ -59,7 +62,7 @@ CX16Menu::CX16Menu(CX16Display *d, CX16Input *i, TSettings *s, const char *cfg)
 	m_bOpen(FALSE), m_bDirty(FALSE), m_bReboot(FALSE), m_bNeedReset(false), m_bNeedReboot(false),
 	m_Screen(ScrPage), m_Page(PgHome), m_bTabs(false), m_bPowerOff(false), m_bReverted(false), m_nOldMode(0), m_nConfirmLeft(0), m_nConfirmStart(0), m_nSel(0), m_nTop(0), m_nLastTick(0), m_nRows(0),
 	m_Browse(BrowseImage), m_pEntries(0), m_nEntries(0), m_nTextMax(0), m_nTextFor(0), m_TextBack(ScrPage),
-	m_nPadSel(0), m_nPadStep(0), m_nPadHeld(0), m_pWiFi(0), m_nWiFi(0)
+	m_nPadSel(0), m_nPadStep(0), m_nPadHeld(0), m_UpdStep(UpdRun), m_nUpdList(0), m_nUpdDone(0), m_pWiFi(0), m_nWiFi(0)
 {
 	memset(&Info, 0, sizeof Info);
 	memset(m_PageSel, 0, sizeof m_PageSel);
@@ -182,9 +185,17 @@ void CX16Menu::BuildPage(void)
 		Action(R_REBOOT, L("Reiniciar la Raspberry", "Restart the Raspberry"),
 		       L("Guarda los ajustes y arranca todo de nuevo.", "Saves the settings and starts everything again."), "%s",
 		       m_bNeedReboot ? L("hace falta para aplicar cambios", "needed to apply changes") : "");
+		if (CUpdate::Get()->GetFound()[0]) {
+			Action(R_UPDATE, L("Actualizar...", "Update..."), L("Baja la versión nueva de GitHub y la instala.", "Downloads the new version from GitHub and installs it."), L("a la %s", "to %s"), CUpdate::Get()->GetFound());
+		}
 		if (m_bNeedReset) Info_("", "%s", L("Al salir, el X16 se reiniciará para aplicar los cambios.", "On leaving, the X16 resets to apply the changes."));
 		if (machine_cart_info(buf, 33)) Info_(L("Cartucho", "Cartridge"), "%s", buf);
-		Info_(L("Versión", "Version"), "%s", Info.version ? Info.version : "");
+		if (CUpdate::Get()->GetFound()[0]) {
+			snprintf(buf, sizeof buf, L("%s (hay una nueva: %s)", "%s (there is a new one: %s)"), Info.version, CUpdate::Get()->GetFound());
+			Info_(L("Versión", "Version"), "%s", buf);
+		} else {
+			Info_(L("Versión", "Version"), "%s", Info.version ? Info.version : "");
+		}
 		if (CNetworkManager::Get()->IsRunning()) Info_(L("Red", "Network"), "%s", CNetworkManager::Get()->GetStateText());
 		if (Info.temp) {
 			Info_(L("Temperatura y reloj", "Temperature and clock"), L("%u °C, %u MHz%s", "%u °C, %u MHz%s"), Info.temp, Info.mhz,
@@ -315,8 +326,13 @@ void CX16Menu::BuildPage(void)
 		if (s->therm_limit) Value(R_THERM, L("Límite de temperatura", "Temperature limit"), L("Al llegar, baja el reloj por pasos.", "From there on, the clock goes down in steps."), "%d °C", s->therm_limit);
 		else Value(R_THERM, L("Límite de temperatura", "Temperature limit"), L("Al llegar, baja el reloj por pasos.", "From there on, the clock goes down in steps."), "%s", L("no", "off"));
 		Value(R_LOG, L("Registro (x16/temp.csv)", "Log (x16/temp.csv)"), L("Temperatura, reloj y carga cada 10 segundos.", "Temperature, clock and load every 10 seconds."), "%s", on_off(s->therm_log));
+		if (CUpdate::Get()->GetFound()[0]) Action(R_UPDATE, L("Actualizar...", "Update..."), L("Baja la versión nueva de GitHub y la instala.", "Downloads the new version from GitHub and installs it."), L("a la %s", "to %s"), CUpdate::Get()->GetFound());
+		else Action(R_UPDATE, L("Buscar actualización...", "Look for updates..."), L("Pregunta a GitHub si hay una versión nueva.", "Asks GitHub whether there is a new version."));
+		Value(R_UPDBOOT, L("Buscar al arrancar", "Look when starting"), L("Cuando haya red. Si hay una versión nueva, sale en Inicio.", "Once there is a network. A new version is shown in Home."), "%s", on_off(s->upd_boot));
+		Action(R_UPDPKG, L("Paquete guardado...", "Kept package..."), L("Para volver a la versión de antes: están en la carpeta update.", "To go back to the version before: they are in the update folder."));
 		Action(R_POWEROFF, L("Apagar la Raspberry...", "Turn off the Raspberry..."), L("Guarda lo pendiente y cierra la tarjeta. Después se puede desenchufar.", "Saves everything and closes the card. Then it can be unplugged."));
 		Action(R_ABOUT, L("Acerca de X16MetalCircle...", "About X16MetalCircle..."), L("Quién lo ha hecho, agradecimientos y licencia.", "Who made it, thanks and licence."));
+		Info_(L("Versión", "Version"), "%s", Info.version ? Info.version : "");
 		if (Info.temp) Info_(L("Temperatura y reloj", "Temperature and clock"), "%u °C, %u MHz (%u-%u)", Info.temp, Info.mhz, Info.minMHz, Info.maxMHz);
 		Info_(L("Cuadros", "Frames"), "%llu (%s)", (unsigned long long) machine_frames(), machine_has_renderers() ? L("2 dibujantes", "2 renderers") : "!");
 		break;
@@ -421,6 +437,7 @@ int CX16Menu::OptionGet(int id) const
 	case R_WEBCONFIG: return s->web_config;
 	case R_WEBEDIT: return s->web_edit;
 	case R_WEBLOG: return s->web_log;
+	case R_UPDBOOT: return s->upd_boot;
 	case R_TCPWIN: return find(TCPWIN, LEN(TCPWIN), s->tcp_win);
 	case R_TIMENET: return s->time_net;
 	case R_TZ: return s->tz / 30 + 24;
@@ -549,6 +566,7 @@ void CX16Menu::OptionSet(int id, int i)
 	case R_WEBCONFIG: s->web_config = i; break;
 	case R_WEBEDIT: s->web_edit = i; break;
 	case R_WEBLOG: s->web_log = i; break;
+	case R_UPDBOOT: s->upd_boot = i; break;
 	case R_TCPWIN: s->tcp_win = TCPWIN[i]; m_bNeedReboot = true; break;
 	case R_TIMENET: s->time_net = i; m_bNeedReboot = true; break;
 	case R_TZ: s->tz = (i - 24) * 30; HostTimeZone(s->tz, s->dst); break;
@@ -680,6 +698,20 @@ void CX16Menu::Activate(int id)
 		m_pInput->SetPadCapture(TRUE);
 		break;
 	case R_POWEROFF: Save(); m_bPowerOff = true; m_bReboot = TRUE; break;
+	case R_UPDATE:
+		if (CUpdate::Get()->GetFound()[0]) {
+			snprintf(m_UpdTarget, sizeof m_UpdTarget, "%s", CUpdate::Get()->GetFound());
+			OpenUpdate(UpdConfirm);
+		} else {
+			CUpdate::Get()->Check();          /* (or it is asking already) */
+			OpenUpdate(UpdRun);
+		}
+		break;
+	case R_UPDPKG:
+		m_nUpdList = CUpdate::Get()->Packages(m_UpdList, 12);
+		if (m_nUpdList) OpenUpdate(UpdList);
+		else Status("%s", L("No hay ninguno: se guardan al actualizar", "There are none: they are kept when updating"));
+		break;
 	case R_ABOUT:
 		m_nTop = 0;
 		m_Screen = ScrAbout;
@@ -1238,6 +1270,8 @@ boolean CX16Menu::Step(void)
 			remove(HDMI_MARK);
 			m_Screen = ScrPage;
 			Close();
+		} else if (m_Screen == ScrUpdate) {
+			NavUpdate(k);
 		} else if (m_Screen == ScrAbout) {
 			if (k == NavBack || k == NavEnter) Back();
 			else if (k == NavUp) m_nTop--;
@@ -1281,6 +1315,7 @@ boolean CX16Menu::Step(void)
 			}
 		}
 	}
+	if (m_Screen == ScrUpdate) StepUpdate();
 	if (now - m_nLastTick >= 100 && m_Screen == ScrPage) {    /* once a second: the live figures */
 		m_bDirty = TRUE;
 	}
@@ -1392,6 +1427,223 @@ void CX16Menu::DrawConfirm(void)
 	Footer(L("Enter: quedarse con el modo nuevo", "Enter: keep the new mode"), "");
 }
 
+/* ---- updates (update/update.h does the work, this shows it) ------------------------------- */
+
+void CX16Menu::OpenUpdate(TUpdStep step)
+{
+	m_UpdStep = step;
+	m_nSel = m_nTop = 0;
+	m_nUpdDone = 0;
+	m_Status[0] = 0;
+	m_Screen = ScrUpdate;
+	m_bDirty = TRUE;
+}
+
+void CX16Menu::UpdateUnfinished(void)
+{
+	Open();
+	m_Page = PgSystem;
+	OpenUpdate(UpdPartial);
+}
+
+int CX16Menu::UpdateAnswers(const char *a[], int max)
+{
+	static char install[60];
+	int n = 0;
+	switch (m_UpdStep) {
+	case UpdList:
+		for (; n < m_nUpdList && n < max; n++) a[n] = m_UpdList[n];
+		break;
+	case UpdConfirm:
+		a[n++] = L("No", "No");
+		a[n++] = L("Sí, instalarla", "Yes, install it");
+		break;
+	case UpdPartial:
+		a[n++] = L("Instalarla otra vez", "Install it again");
+		a[n++] = L("Seguir así", "Go on as it is");
+		break;
+	case UpdRun:
+		switch (CUpdate::Get()->GetState()) {
+		case CUpdate::Newer:
+			snprintf(install, sizeof install, L("Instalar la %s", "Install %s"), CUpdate::Get()->GetFound());
+			a[n++] = install;
+			a[n++] = L("Ahora no", "Not now");
+			break;
+		case CUpdate::Partial:
+			a[n++] = L("Reintentar", "Try again");
+			a[n++] = L("Seguir (queda a medias)", "Go on (it stays half done)");
+			break;
+		case CUpdate::Idle: case CUpdate::Latest: case CUpdate::Unchanged: case CUpdate::Failed:
+			a[n++] = L("Volver", "Back");
+			break;
+		default: break;
+		}
+	}
+	return n;
+}
+
+void CX16Menu::NavUpdate(TNavKey k)
+{
+	CUpdate *u = CUpdate::Get();
+	const char *a[12];
+	int n = UpdateAnswers(a, 12);
+	if (k == NavBack) {
+		if (u->IsBusy() && u->GetState() != CUpdate::Downloading) return;                  /* it must end */
+		if (m_UpdStep == UpdRun) u->Cancel();
+		u->Forget();
+		Back();
+		return;
+	}
+	if (k != NavEnter) {
+		if (n) NavList(k, n);
+		return;
+	}
+	if (m_nSel >= n) return;
+	if (m_UpdStep == UpdList) {
+		snprintf(m_UpdTarget, sizeof m_UpdTarget, "%s", m_UpdList[m_nSel]);
+		OpenUpdate(UpdConfirm);
+		return;
+	}
+	bool go = false;
+	if (m_UpdStep == UpdConfirm) {
+		go = m_nSel == 1;
+	} else if (m_nSel == 0 && m_UpdStep == UpdPartial) {
+		snprintf(m_UpdTarget, sizeof m_UpdTarget, "%s", u->GetUnfinished());
+		go = true;
+	} else if (m_nSel == 0 && (u->GetState() == CUpdate::Newer || u->GetState() == CUpdate::Partial)) {
+		snprintf(m_UpdTarget, sizeof m_UpdTarget, "%s", u->GetState() == CUpdate::Newer ? u->GetFound() : u->GetTarget());
+		go = true;
+	}
+	if (!go) {
+		u->Forget();
+		Back();
+		return;
+	}
+	if (plat_card_lent() || !strcmp(m_pSet->disk, DISK_CARD)) {      /* the X16 would see its files change */
+		Back();
+		Status("%s", L("Antes quita la tarjeta de la Pi como disco (página Discos)", "First eject the Pi's card as the disk (Disks page)"));
+		return;
+	}
+	Save();
+	machine_save_cart();
+	machine_flush_disk();
+	if (u->Install(m_UpdTarget)) {
+		OpenUpdate(UpdRun);
+	} else {
+		Back();
+		Status("%s", L("Aún se está con lo anterior: prueba en unos segundos", "It is still busy: try again in a few seconds"));
+	}
+}
+
+void CX16Menu::StepUpdate(void)
+{
+	unsigned now = CTimer::Get()->GetTicks();
+	if (now - m_nLastTick >= 25) m_bDirty = TRUE;     /* live */
+	if (m_UpdStep == UpdRun && CUpdate::Get()->GetState() == CUpdate::Done) {
+		if (!m_nUpdDone) m_nUpdDone = now | 1;
+		if (now - m_nUpdDone >= 800) m_bReboot = TRUE;    /* what is on the card is not what is running */
+	}
+}
+
+void CX16Menu::DrawUpdate(void)
+{
+	CX16Display *d = m_pDisplay;
+	const CUpdate *u = CUpdate::Get();
+	char t[200] = "", t2[120] = "";
+	int percent = -1;
+	const char *keys = L("Flechas: mover   Enter: elegir   Esc: volver", "Arrows: move   Enter: choose   Esc: back");
+	DrawFrame(L("Actualizar", "Update"));
+	switch (m_UpdStep) {
+	case UpdList:
+		snprintf(t, sizeof t, "%s", L("¿Qué versión quieres instalar?", "Which version do you want to install?"));
+		snprintf(t2, sizeof t2, L("Ahora tienes la %s.", "You have %s now."), Info.version);
+		break;
+	case UpdConfirm:
+		snprintf(t, sizeof t, L("¿Instalar la %s? Ahora tienes la %s.", "Install %s? You have %s now."), m_UpdTarget, Info.version);
+		snprintf(t2, sizeof t2, "%s", L("Al terminar, la Raspberry se reinicia. Tus ajustes y discos no se tocan.", "The Raspberry restarts when it ends. Settings and disks stay as they are."));
+		break;
+	case UpdPartial:
+		snprintf(t, sizeof t, L("La instalación de la %s se quedó a medias.", "The installation of %s was left half done."), u->GetUnfinished());
+		snprintf(t2, sizeof t2, "%s", L("Conviene terminarla: el paquete está en la carpeta update.", "It should be finished: the package is in the update folder."));
+		break;
+	case UpdRun:
+		switch (u->GetState()) {
+		case CUpdate::Asking:
+			snprintf(t, sizeof t, "%s", L("Preguntando a GitHub...", "Asking GitHub..."));
+			snprintf(t2, sizeof t2, L("%u segundos", "%u seconds"), u->GetSeconds());
+			keys = L("Esc: volver", "Esc: back");
+			break;
+		case CUpdate::Newer:
+			snprintf(t, sizeof t, L("Hay una versión nueva: la %s. Tienes la %s.", "There is a new version: %s. You have %s."), u->GetFound(), Info.version);
+			snprintf(t2, sizeof t2, "%s", L("Al terminar, la Raspberry se reinicia. Tus ajustes y discos no se tocan.", "The Raspberry restarts when it ends. Settings and disks stay as they are."));
+			break;
+		case CUpdate::Latest:
+			snprintf(t, sizeof t, L("Ya tienes la última versión, la %s.", "You have the last version already, %s."), Info.version);
+			break;
+		case CUpdate::Downloading:
+			snprintf(t, sizeof t, L("Descargando la %s...", "Downloading %s..."), u->GetTarget());
+			if (u->GetTotal()) {
+				percent = (int) (u->GetDone() * 100ull / u->GetTotal());
+				snprintf(t2, sizeof t2, L("%u de %u KB", "%u of %u KB"), u->GetDone(), u->GetTotal());
+			} else {
+				snprintf(t2, sizeof t2, L("%u segundos", "%u seconds"), u->GetSeconds());
+			}
+			keys = L("Esc: cancelar", "Esc: cancel");
+			break;
+		case CUpdate::Checking: case CUpdate::Installing:
+			snprintf(t, sizeof t, u->GetState() == CUpdate::Checking ? L("Comprobando el paquete de la %s...", "Checking the package of %s...")
+			                                                         : L("Instalando la %s...", "Installing %s..."), u->GetTarget());
+			percent = u->GetTotal() ? (int) (u->GetDone() * 100 / u->GetTotal()) : 0;
+			snprintf(t2, sizeof t2, "%s", L("No apagues la Raspberry.", "Do not turn the Raspberry off."));
+			keys = "";
+			break;
+		case CUpdate::Done: {
+			int left = m_nUpdDone ? 8 - (int) ((CTimer::Get()->GetTicks() - m_nUpdDone) / 100) : 8;
+			snprintf(t, sizeof t, L("Instalada la %s: %u ficheros cambiados.", "%s is installed: %u files changed."), u->GetTarget(), u->GetResult().nChanged);
+			snprintf(t2, sizeof t2, L("La Raspberry se reinicia en %d s...", "The Raspberry restarts in %d s..."), left < 0 ? 0 : left);
+			for (unsigned i = 0; i < u->GetResult().nNotes; i++) {
+				char note[120];
+				snprintf(note, sizeof note, L("El tuyo sigue igual; el nuevo es %s", "Yours stays as it was; the new one is %s"), u->GetResult().Notes[i]);
+				d->Text(16, 200 + (int) i * 20, note, C_FG, C_BG);
+			}
+			keys = "";
+			break;
+		}
+		case CUpdate::Unchanged:
+			snprintf(t, sizeof t, L("Nada que cambiar: la tarjeta ya tenía la %s.", "Nothing to change: the card had %s already."), u->GetTarget());
+			break;
+		case CUpdate::Partial:
+			snprintf(t, sizeof t, L("No se ha podido copiar %s.", "%s could not be copied."), u->GetText());
+			snprintf(t2, sizeof t2, "%s", L("La instalación está a medias. ¿Está llena la tarjeta?", "The installation is half done. Is the card full?"));
+			break;
+		case CUpdate::Failed:
+			snprintf(t, sizeof t, "%s", L("No se ha podido, y no se ha cambiado nada:", "It did not work, and nothing was changed:"));
+			snprintf(t2, sizeof t2, "%s", u->GetText());
+			break;
+		case CUpdate::Idle:
+			break;
+		}
+	}
+	d->Text(16, 80, t, C_HI, C_BG);
+	if (d->TextWidth(t2) > 608) {                     /* two lines */
+		char *cut = t2 + 74;
+		while (cut > t2 && *cut != ' ') cut--;
+		*cut = 0;
+		d->Text(16, 130, cut + 1, C_FG, C_BG);
+	}
+	d->Text(16, 110, t2, C_FG, C_BG);
+	if (percent >= 0) {
+		if (percent > 100) percent = 100;
+		d->FillRect(16, 150, 608, 18, C_TITLE);
+		d->FillRect(18, 152, 604 * percent / 100, 14, C_HI);
+	}
+	const char *a[12];
+	int n = UpdateAnswers(a, 12);
+	if (m_nSel >= n) m_nSel = n ? n - 1 : 0;
+	for (int i = 0; i < n; i++) DrawRow(5 + i, i == m_nSel, a[i], "", C_FG);
+	Footer(keys, "");
+}
+
 void CX16Menu::Draw(void)
 {
 	switch (m_Screen) {
@@ -1404,6 +1656,7 @@ void CX16Menu::Draw(void)
 	case ScrAbout: DrawAbout(); break;
 	case ScrWiFi: DrawWiFi(); break;
 	case ScrConfirm: DrawConfirm(); break;
+	case ScrUpdate: DrawUpdate(); break;
 	}
 	m_pDisplay->Present();
 }
