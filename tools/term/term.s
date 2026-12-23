@@ -3,7 +3,7 @@
 ; F1 leaves. For BBSs with colours and graphics use a real one (ROMTERM, by David Murray).
 ;
 ; ca65 -t none term.s && ld65 -C term.cfg term.o -o TERM.PRG
-; License: GPL-3.0-or-later (part of x16metal)
+; License: GPL-3.0-or-later (part of X16MetalCircle)
 
 CHROUT = $FFD2
 GETIN  = $FFE4

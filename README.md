@@ -1,4 +1,4 @@
-# x16metal
+# X16MetalCircle
 
 [*Leer en español*](README_es.md)
 
@@ -10,7 +10,7 @@ First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Telegram group**: questions, tests and news at <https://t.me/x16MetalCircle>
 
-> **Status: test 5 (23 December 2026).** It is being tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
+> **Version 1.0 (December 2026).** Tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
 
 ## Thanks
 
@@ -27,24 +27,28 @@ First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 - To the **RetroWiki** group (https://www.retrowiki.es), for their help and for keeping the community alive.
 - And to all who test it, report faults and help.
 
-The credits and the licence can also be seen in the emulator itself: F12, System, "About x16metal...".
+The credits and the licence can also be seen in the emulator itself: F12, System, "About X16MetalCircle...".
 
 ## What it does
 
-- **Menu** with F12 (or Start+Select on a gamepad), in Spanish and English, in pages: Home, Disks, Machine, Picture, Pads, Network, Cards and System. The X16 pauses while it is open.
+- **Menu** with F12 (or Start+Select on a gamepad), in Spanish and English, in pages: Home, Disks, Machine, Picture, Pads, Network, Cards and System. The X16 pauses while it is open, and the Pi goes down to its lowest clock.
 - **The X16's disk**, chosen in Disks:
   - an **image** (`.img`, FAT32, the same as x16-emulator's), kept in RAM and read ahead in the background;
   - or **the Pi's own card**, whole, with no image. The files the Pi needs to start, the ROM and the settings cannot be changed or deleted from the X16, and it cannot read the WiFi passwords. The card must be FAT32 with an MBR partition table.
 - **Machine**: up to 2 MB of banked RAM, 65C02 or 65C816, `.crt` cartridges with their NVRAM, the clock and its NVRAM, and the YM2151 interrupt.
 - **Programs**: `.prg` files loaded straight from the menu, and fast loading from BASIC.
-- **Picture**: 640×480 at 60 Hz, 4:3 or 16:9, scan lines. The X16 can follow the display's refresh (up to 0.8 % faster) so that motion is smooth, or keep its exact speed.
+- **Picture**: 640×480 at 60 Hz (4:3 or 16:9), or the TV and monitor modes up to 1080p, with a sharp, soft or very soft picture, equal pixels and scan lines. If the new mode cannot be seen, the old one comes back by itself after 15 seconds. The X16 can follow the display's refresh (up to 0.8 % faster) so that motion is smooth, or keep its exact speed.
 - **Sound** through HDMI or the 3.5 mm jack, with volume.
 - **Keyboard, mouse and four USB gamepads**, each one on the port you choose, with a button test and reassignment.
-- **Network** by cable or 2.4 GHz WiFi: it sets the X16's clock, and has a **web page** (`http://x16metal.local/`, or the address in the menu) to upload, download and delete files and to change disks.
+- **Network** by cable or 2.4 GHz WiFi: it sets the X16's clock, and has a **web page** (`http://x16metalcircle.local/`, or the address in the menu):
+  - **files**: upload (showing how much is done and left, or by dropping them), download, rename, copy, move, replace and delete, make folders and edit texts. Clicking a `.img`, `.prg` or `.crt` opens it in the X16;
+  - **settings**: the options of the menu, and restarting or turning off the Pi;
+  - **log** (off by default): what the emulator writes down, and a speed test of the network.
+  - The files that the Pi needs are hidden and protected, and those with passwords can neither be seen nor downloaded. What the web page allows is chosen in the Network page.
   - **It has no password until you set one** (Network page): anyone on your network can use it. It is plain HTTP: do not open it to the internet.
 - **MIDI card** (at $9F60): with a General MIDI synthesizer inside the emulator (any `.sf2` file works), a USB MIDI device, or GPIO14 (pin 8) at 31250 baud.
 - **Serial and network card** (at $9FE0): a modem with AT commands over the Pi's network (`ATDT"host:port"`, `+++`, `ATH`; `ATA6400` waits for calls on that port), and an RS-232 port through a USB serial adapter. `x16/TERM.PRG` is a very small terminal to try it.
-- **Less heat**: the Pi's clock is only as fast as the program needs, with a temperature limit. `x16/temp.csv` logs temperature, clock and load, and the exact second of any gap in the sound (it can be turned off in System).
+- **Less heat**: the Pi's clock is only as fast as the program needs, with a temperature limit. `x16/temp.csv` logs temperature, clock and load, and the exact second of any gap in the sound (off by default: it is turned on in System).
 
 ## Install
 
@@ -71,6 +75,7 @@ x16/TERM.PRG         small terminal for the modem
 x16/x16.cfg          settings (written by the emulator)
 x16/nvram.bin        memory of the X16's clock
 x16/temp.csv         temperature log
+excluir.txt          files not shown in the menu or the web page
 firmware/            firmware of the Pi's WiFi chip
 wpa_supplicant.conf  your WiFi networks (written by the menu)
 ```
@@ -104,7 +109,7 @@ More in [`docs/PORTING.md`](docs/PORTING.md), with the changes from x16-emulator
 - MIDI input works only with a USB device.
 - The interlaced and NTSC modes of VERA are hardly tested.
 - An interrupt from a timer can arrive up to 3 µs late.
-- The network, the sound output and the disk cache size change after restarting the Pi (the menu says so).
+- The HDMI mode, the network, the sound output and the disk cache size change after restarting the Pi (the menu says so).
 
 ## AI assistance and resources
 

@@ -7,7 +7,7 @@
  * WiFi chip's firmware takes a couple of seconds.
  *
  * From ZXMetalCircle (Shaeon, Carlos Palmero), adapted.
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_NETWORK_H
 #define X16METAL_NETWORK_H
@@ -68,9 +68,5 @@ private:
 	char m_WiFiName[WIFI_SSID_MAX + 1];      /* the first saved network */
 	static CNetworkManager *s_pThis;
 };
-
-/* what the web page asked for (done by the kernel, in its loop) */
-enum TWebAction { WebNothing, WebOpen, WebEject, WebReset };
-TWebAction WebTakeRequest(char *pPath, unsigned nSize);
 
 #endif

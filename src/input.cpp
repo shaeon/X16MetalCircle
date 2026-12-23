@@ -2,7 +2,7 @@
  * input.cpp - USB HID usage codes are identical to the SDL scancodes that the
  * emulator's keyboard.c expects, so keys pass straight through.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "input.h"
 #include <circle/devicenameservice.h>

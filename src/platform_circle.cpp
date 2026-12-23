@@ -5,7 +5,7 @@
  * FatFs is not re-entrant across cores, so every plat_f* call must come from
  * Pi core 0 (the machine core never calls them: see machine.c).
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include <circle/timer.h>
 #include <circle/logger.h>

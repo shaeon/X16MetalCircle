@@ -2,7 +2,7 @@
  * machine.h - the emulated Commander X16 (runs on its own core) and its
  * thread-safe control interface (used by the UI core).
  *
- * License: GPL-3.0-or-later (part of x16metal); built on the x16-emulator
+ * License: GPL-3.0-or-later (part of X16MetalCircle); built on the x16-emulator
  * (BSD 2-clause, (c) Michael Steil and contributors).
  */
 #ifndef X16METAL_MACHINE_H

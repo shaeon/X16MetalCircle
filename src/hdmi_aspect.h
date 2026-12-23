@@ -7,7 +7,7 @@
  *
  *   4:3   M1:M0 = 0:1     16:9   M1:M0 = 1:0       VIC (PB4) = 1 in both
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_HDMI_ASPECT_H
 #define X16METAL_HDMI_ASPECT_H

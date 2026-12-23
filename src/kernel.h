@@ -1,4 +1,4 @@
-/* kernel.h - Circle application object of x16metal */
+/* kernel.h - Circle application object of X16MetalCircle */
 #ifndef X16METAL_KERNEL_H
 #define X16METAL_KERNEL_H
 
@@ -31,8 +31,8 @@
 #include "midiio.h"
 #include <circle/sched/scheduler.h>
 
-#define X16METAL_VERSION    "1.0"
-#define X16METAL_VERSION_ES "1.0"
+#include "version.h"
+#include "exclusions.h"
 
 class CKernel;
 
@@ -102,6 +102,7 @@ private:
 	void ClockAndHeat(unsigned nTicks);     /* clock governor, temperature, log */
 	void LogHeat(unsigned nSeconds);
 	void PollSerial(void);
+	void WebRequest(void);                  /* what the web page asked for */
 	void Housekeeping(void);                /* once a second: clock chip, battery-backed RAM */
 
 	CTimer          m_Timer;
@@ -109,6 +110,7 @@ private:
 	CSerialDevice  *m_pSerial;
 	CLogger         m_Logger;
 	CUSBHCIDevice   m_USB;
+	CExclusions     m_Exclusions;       /* files not to be shown (excluir.txt) */
 	CScheduler      m_Scheduler;        /* the network's tasks share core 0 with the main loop */
 	CNetworkManager m_Net;
 	CEMMCDevice     m_EMMC;

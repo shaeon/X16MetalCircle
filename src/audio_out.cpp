@@ -2,7 +2,7 @@
  * audio_out.cpp - GetChunk() runs in the sound IRQ on core 0 and pulls
  * ready-made samples from the machine's audio ring (audio_pull in audio.c).
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "audio_out.h"
 

@@ -16,7 +16,7 @@
  *  - nothing here touches the SD card.  Core 0 owns all FatFs/EMMC access
  *    (machine_service_io) and hands over data through memory.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include <stdio.h>
 #include <stdlib.h>

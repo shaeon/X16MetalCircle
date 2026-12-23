@@ -1,6 +1,6 @@
 /*
  * uart16550.c - see uart16550.h
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "uart16550.h"
 #include <string.h>

@@ -8,7 +8,7 @@
  *                That makes PRG loading effectively instantaneous and lets the
  *                IEEE LOAD path run without touching the SD card at all.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include <stdlib.h>
 #include <string.h>

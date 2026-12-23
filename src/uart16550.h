@@ -6,7 +6,7 @@
  * The behaviour of the registers follows the X16 emulator's midi.c (BSD 2-clause, (c) 2024
  * MooingLemur) and the TL16C550C data sheet.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_UART16550_H
 #define X16METAL_UART16550_H

@@ -8,12 +8,15 @@
  *      X16 boots while the (slow) USB enumeration is still going on
  *   5. loop: SD service for the disk cache, page flips, menu
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "kernel.h"
 #include <circle/startup.h>
 #include "hosttime.h"
 #include "net/modem.h"
+#include "net/webserver.h"
+#include "net/logring.h"
+#include "net/netstats.h"
 #include "lang.h"
 #include <string.h>
 #include <stdio.h>
@@ -58,7 +61,7 @@ void CX16Cores::Run(unsigned nCore)
 }
 
 CKernel::CKernel(void)
-:	CStdlibApp("x16metal"),
+:	CStdlibApp("X16MetalCircle"),
 	m_Timer(&mInterrupt),
 	m_pSerial(0),
 	m_Logger(LogNotice, &m_Timer),
@@ -80,7 +83,7 @@ CKernel::CKernel(void)
 
 void CKernel::Fatal(const char *msg)
 {
-	m_Logger.Write("x16metal", LogError, "%s", msg);
+	m_Logger.Write("X16MetalCircle", LogError, "%s", msg);
 	mActLED.Blink(20, 100, 100);
 }
 
@@ -95,7 +98,7 @@ bool CKernel::LoadRom(void)
 		m_nRomSize = (unsigned) fread(m_pRom, 1, ROM_SIZE, f);
 		fclose(f);
 		if (m_nRomSize >= 16384) {
-			m_Logger.Write("x16metal", LogNotice, "ROM: %s (%u KB)", ROM_FILE, m_nRomSize / 1024);
+			m_Logger.Write("X16MetalCircle", LogNotice, "ROM: %s (%u KB)", ROM_FILE, m_nRomSize / 1024);
 			return true;
 		}
 	}
@@ -103,7 +106,7 @@ bool CKernel::LoadRom(void)
 	if (n >= 16384) {
 		memcpy(m_pRom, x16_rom_start, n > ROM_SIZE ? ROM_SIZE : n);
 		m_nRomSize = n;
-		m_Logger.Write("x16metal", LogNotice, "ROM: built-in (%u KB)", n / 1024);
+		m_Logger.Write("X16MetalCircle", LogNotice, "ROM: built-in (%u KB)", n / 1024);
 		return true;
 	}
 	return false;
@@ -131,7 +134,7 @@ bool CKernel::Initialize(void)
 		m_LogOut.SetTarget(m_pSerial);
 	}
 	if (!sd) {
-		m_Logger.Write("x16metal", LogError, "cannot mount the SD card");
+		m_Logger.Write("X16MetalCircle", LogError, "cannot mount the SD card");
 		return false;
 	}
 	if (!m_Console.Initialize())         return false;
@@ -180,6 +183,7 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 				m_nLoad[i + 1] = pct >= 100 ? 0 : 100 - pct;
 			}
 			m_nLate += late;
+			CNetStats::s_Frames.nLate += late;
 			uint32_t under, over;
 			audio_glitches(&under, &over);
 			m_nUnder += under;
@@ -217,7 +221,7 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 			unsigned cap = m_Governor.cap;
 			governor_temperature(&m_Governor, m_nTemp, m_Settings.therm_limit);
 			if (m_Governor.cap != cap) {
-				m_Logger.Write("x16metal", LogNotice, "SoC at %u C: clock limit %u MHz", m_nTemp, m_Governor.cap);
+				m_Logger.Write("X16MetalCircle", LogNotice, "SoC at %u C: clock limit %u MHz", m_nTemp, m_Governor.cap);
 			}
 		}
 		TMenuInfo *i = &m_pMenu->Info;
@@ -276,6 +280,39 @@ void CKernel::LogHeat(unsigned nSeconds)
 	m_LogText[0] = 0;
 }
 
+/* what the web page asked for (net/webserver.h), done here as the menu would */
+void CKernel::WebRequest(void)
+{
+	CString Request;
+	if (!WebTakeRequest(&Request)) {
+		return;
+	}
+	const char *r = Request;
+	bool ok = true, leave = false;
+	if (!strncmp(r, "!open=", 6)) {
+		ok = m_pMenu->OpenFile(r + 6);
+	} else if (!strcmp(r, "!eject")) {
+		m_pMenu->Eject();
+	} else if (!strcmp(r, "!reset")) {
+		m_pMenu->ResetDone();
+		machine_request_reset();
+	} else if (!strcmp(r, "!reboot") || !strcmp(r, "!poweroff")) {
+		leave = true;
+	} else if (r[0] != '!') {
+		m_pMenu->ApplyOptions(r);
+	}
+	WebRequestDone(ok ? "" : L("No se ha podido abrir", "It could not be opened"));
+	if (leave) {                              /* the page's answer goes out first */
+		unsigned start = CTimer::Get()->GetTicks();
+		while (CTimer::Get()->GetTicks() - start < 100) {
+			machine_service_io();
+			m_pDisplay->Poll();
+			m_Scheduler.Yield();
+		}
+		m_pMenu->Leave(!strcmp(r, "!poweroff"));
+	}
+}
+
 /* the RS-232 port of the X16's serial card: a USB serial adapter, if there is one */
 void CKernel::PollSerial(void)
 {
@@ -316,6 +353,10 @@ void CKernel::Housekeeping(void)
 	}
 	m_bTimeKnown = valid;
 	m_Net.Process();
+	static char text[LOGGER_BUFSIZE];         /* Circle keeps 16 KB of log: the web page has more */
+	int n = m_Logger.Read(text, sizeof text, TRUE);
+	if (n > 0) LogRing()->Append(text, (unsigned) n);
+	CNetStats::s_Frames.nFrames = m_pDisplay->Completed();
 	/* the settings that the X16 keeps itself (F9, screen mode...): two seconds after the last change */
 	if (machine_take_nvram(m_NVRAM)) {
 		m_nNVRAMAge = 1;
@@ -334,7 +375,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	/* make config.txt match the chosen video mode / audio output; if it had to change,
 	 * reboot once so the firmware picks it up (a second pass finds nothing to change) */
 	if (SettingsApplyBootConfig(&m_Settings)) {
-		m_Logger.Write("x16metal", LogNotice, "config.txt updated, rebooting");
+		m_Logger.Write("X16MetalCircle", LogNotice, "config.txt updated, rebooting");
 		return ShutdownReboot;
 	}
 	m_pDisplay = new CX16Display(2, m_Settings.int_scale && m_Settings.hdmi_mode);
@@ -345,7 +386,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	CX16Display *d = m_pDisplay;
 	m_nBootMode = m_Settings.hdmi_mode;
 	/* 640x480@60 is VIC 1; tell the monitor whether to show it as 4:3 or 16:9 */
-	if (m_nBootMode == 0) m_Logger.Write("x16metal", LogNotice, "AVI InfoFrame aspect %s: %s", m_Settings.video_mode ? "16:9" : "4:3",
+	if (m_nBootMode == 0) m_Logger.Write("X16MetalCircle", LogNotice, "AVI InfoFrame aspect %s: %s", m_Settings.video_mode ? "16:9" : "4:3",
 	               HdmiAspectApply(m_Settings.video_mode) ? "set" : "not available");
 
 	if (!LoadRom()) {
@@ -385,12 +426,12 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	machine_set_scanlines((unsigned) m_Settings.scanlines);
 	audio_set_volume((unsigned) m_Settings.volume);
 	if (m_Settings.cart[0] && !machine_insert_cart(m_Settings.cart)) {
-		m_Logger.Write("x16metal", LogWarning, "cartridge %s not loaded", m_Settings.cart);
+		m_Logger.Write("X16MetalCircle", LogWarning, "cartridge %s not loaded", m_Settings.cart);
 	}
 	{
 		size_t got = plat_reserve_big((size_t) m_Settings.cache_mb << 20);
 		machine_set_cache_mb((unsigned) (got >> 20));
-		m_Logger.Write("x16metal", LogNotice, "disk cache arena: %u MB", (unsigned) (got >> 20));
+		m_Logger.Write("X16MetalCircle", LogNotice, "disk cache arena: %u MB", (unsigned) (got >> 20));
 	}
 
 	if (m_Settings.disk[0]) {
@@ -404,16 +445,18 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	}
 
 	x16_idle_verdict();              /* decides whether idle cores may sleep in WFE */
-	m_Logger.Write("x16metal", LogNotice, "idle mode: %s", x16_wfe_ok ? "WFE sleep" : "spin");
+	m_Logger.Write("X16MetalCircle", LogNotice, "idle mode: %s", x16_wfe_ok ? "WFE sleep" : "spin");
 
 	/* the X16 is running now; bring up USB and sound without delaying it */
 #if !defined(X16_QEMU) || RASPPI != 4                     /* QEMU has no USB in its Pi 4 */
 	if (!m_USB.Initialize()) {
-		m_Logger.Write("x16metal", LogWarning, "USB init failed");
+		m_Logger.Write("X16MetalCircle", LogWarning, "USB init failed");
 	}
 #endif
 	m_pInput = new CX16Input(&m_USB, &m_Settings);
 	m_pMenu = new CX16Menu(d, m_pInput, &m_Settings, CFG_FILE);
+	WebSetMenu(m_pMenu, &m_Settings);
+	m_Exclusions.Load();
 	m_pMenu->Info.boot_mode = m_nBootMode;
 	HostTimeZone(m_Settings.tz, m_Settings.dst);
 
@@ -422,9 +465,9 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	if (m_Settings.hdmi_audio) {
 		m_pHDMI = new CX16HDMISound(&mInterrupt);
 		if (m_pHDMI->Start()) {
-			m_Logger.Write("x16metal", LogNotice, "HDMI audio started");
+			m_Logger.Write("X16MetalCircle", LogNotice, "HDMI audio started");
 		} else {
-			m_Logger.Write("x16metal", LogWarning, "HDMI audio failed to start, using the 3.5 mm jack");
+			m_Logger.Write("X16MetalCircle", LogWarning, "HDMI audio failed to start, using the 3.5 mm jack");
 			pwm = true;                  /* audio rate differs; the jack still works at 48000 Hz */
 		}
 	}
@@ -443,7 +486,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	governor_init(&m_Governor, m_Throttle.GetMinClockRate() / 1000000, m_Throttle.GetMaxClockRate() / 1000000);
 	SetClock(m_Governor.cur);
 	m_nTemp = m_Throttle.GetTemperature();
-	m_Logger.Write("x16metal", LogNotice, "ARM clock %u-%u MHz, now %u MHz, SoC at %u C",
+	m_Logger.Write("X16MetalCircle", LogNotice, "ARM clock %u-%u MHz, now %u MHz, SoC at %u C",
 	               m_Governor.min, m_Governor.max, m_nMHz, m_nTemp);
 	snprintf(m_LogText, sizeof m_LogText,
 	         "# X16MetalCircle " X16METAL_VERSION ", Pi %u, clock %u-%u MHz, limit %u C\n"
@@ -491,13 +534,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 				m_pMenu->Open();
 			}
 		}
-		{
-			char path[200];
-			TWebAction a = WebTakeRequest(path, sizeof path);    /* asked for in the web page */
-			if (a == WebOpen) m_pMenu->OpenFile(path);
-			else if (a == WebEject) m_pMenu->Eject();
-			else if (a == WebReset) machine_request_reset();
-		}
+		WebRequest();
 		m_pMenu->Info.version = L(X16METAL_VERSION_ES, X16METAL_VERSION);
 		if (m_pMenu->Step()) {
 			machine_save_cart();
@@ -513,8 +550,8 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 				d->ShowMenu(TRUE);
 				d->Clear(0xFF101830);
 				d->Text(24, 200, L("Ya puedes desenchufar la Raspberry", "You can unplug the Raspberry now"), 0xFFFFD040, 0xFF101830, 2);
-				d->Text(24, 250, L("Todo está guardado. Para encenderla otra vez, desenchúfala y vuelve a enchufarla.",
-				                   "Everything is saved. To start it again, unplug it and plug it in."), 0xFFE0E0E0, 0xFF101830);
+				d->Text(24, 250, L("Todo está guardado. Para encenderla otra vez, desenchúfala y", "Everything is saved. To start it again, unplug it and"), 0xFFE0E0E0, 0xFF101830);
+				d->Text(24, 270, L("vuelve a enchufarla.", "plug it in."), 0xFFE0E0E0, 0xFF101830);
 				d->Present();
 				f_mount(0, "SD:", 0);
 				return ShutdownHalt;

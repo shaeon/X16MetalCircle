@@ -284,7 +284,7 @@ void CWebDaemon::Respond (CSocket *pClient, THTTPStatus Status, const char *pTyp
 {
 	CString Header;
 	Header.Format ("HTTP/1.1 %u %s\r\n"
-		       "Server: x16metal\r\n"
+		       "Server: X16MetalCircle\r\n"
 		       "Content-Type: %s\r\n"
 		       "Content-Length: %u\r\n"
 		       "Connection: close\r\n"
@@ -763,7 +763,7 @@ boolean CWebDaemon::StreamFile (CSocket *pClient)
 	}
 	CString Header;
 	Header.Format ("HTTP/1.1 200 OK\r\n"
-		       "Server: x16metal\r\n"
+		       "Server: X16MetalCircle\r\n"
 		       "Content-Type: application/octet-stream\r\n"
 		       "Content-Length: %llu\r\n"
 		       "Content-Disposition: attachment; filename=\"%s\"%s\r\n"
@@ -829,11 +829,12 @@ void CWebDaemon::NetStatsEnd (boolean bComplete)
 	{
 		return;
 	}
+	u64 nNow = CTimer::GetClockTicks64 ();	// (con la WiFi, el contexto pregunta al chip)
 	CString Context, Line;
 	if (CNetStats::s_pContext != 0)
 	{
 		(*CNetStats::s_pContext) (&Context);
 	}
-	m_NetStats.End (CTimer::GetClockTicks64 (), bComplete, Context, &Line);
+	m_NetStats.End (nNow, bComplete, Context, &Line);
 	CLogger::Get ()->Write ("web", LogNotice, "%s", (const char *) Line);
 }

@@ -17,7 +17,7 @@
  * (Pi core 0) calls imgcache_service() in a loop and owns all SD card I/O.
  * For single-threaded use (host tests) call imgcache_set_inline_service().
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_IMGCACHE_H
 #define X16METAL_IMGCACHE_H

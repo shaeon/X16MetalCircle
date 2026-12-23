@@ -9,7 +9,7 @@
  * x16_core_selftest()/x16_idle_verdict(); if it does not work, x16_wfe_ok stays
  * 0 and every wait falls back to plain spinning (as before).
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_IDLE_H
 #define X16METAL_IDLE_H

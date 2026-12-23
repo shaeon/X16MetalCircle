@@ -5,7 +5,7 @@
  * tests/host/platform_host.c for the x86 test harness. Everything here is
  * plain C so the core stays portable.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_PLATFORM_H
 #define X16METAL_PLATFORM_H

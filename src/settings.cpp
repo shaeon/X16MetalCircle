@@ -1,7 +1,7 @@
 /*
  * settings.cpp - x16.cfg (key=value lines) and the few lines of config.txt that we manage.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "settings.h"
 #include "platform.h"

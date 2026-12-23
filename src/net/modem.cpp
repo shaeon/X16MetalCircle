@@ -1,6 +1,6 @@
 /*
  * modem.cpp - see modem.h
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "modem.h"
 #include "network.h"
@@ -291,7 +291,7 @@ void CModem::Info(int n)
 	const CNetworkManager *net = CNetworkManager::Get();
 	switch (n) {
 	case 0:
-		Print("\nx16metal modem (Zimodem commands)\n");
+		Print("\nX16MetalCircle modem (Zimodem commands)\n");
 		if (net->IsRunning()) Print("CONNECTED TO %s (%s)\n", net->IsWiFi() ? "WIFI" : "CABLE", net->GetIPAddress());
 		else Print("NO NETWORK\n");
 		Print("READY.\n");

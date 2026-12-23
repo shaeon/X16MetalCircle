@@ -45,6 +45,7 @@ public:
 	bool NeedsReset(void) const { return m_bNeedReset; }
 	bool NeedsReboot(void) const { return m_bNeedReboot; }
 	void ResetDone(void) { m_bNeedReset = false; }
+	void Leave(bool off) { if (!m_bOpen) Open(); else Save(); m_bPowerOff = off; m_bReboot = TRUE; }      /* restart or turn off the Pi */
 
 	enum TPage { PgHome, PgDisks, PgMachine, PgPicture, PgPads, PgNet, PgCards, PgSystem, PgCount };
 

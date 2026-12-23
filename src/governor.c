@@ -1,7 +1,7 @@
 /*
  * governor.c - see governor.h
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "governor.h"
 

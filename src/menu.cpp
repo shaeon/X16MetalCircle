@@ -6,9 +6,10 @@
  * choices call machine_request_disk() / machine_request_prg(); both run their SD card
  * work on this core (see machine.c).
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "menu.h"
+#include "exclusions.h"
 #include "about.h"
 #include "lang.h"
 #include <stdio.h>
@@ -275,6 +276,8 @@ void CX16Menu::BuildPage(void)
 			Value(R_WEBEDIT, L("Editar textos por web", "Edit texts by web"), L("Los .txt, .cfg, .bas... de la tarjeta.", "The .txt, .cfg, .bas... of the card."), "%s", on_off(s->web_edit));
 			Value(R_WEBLOG, L("Registro por web", "Log by web"), L("Lo que va apuntando el emulador, y medir la velocidad de la red.", "What the emulator writes down, and a speed test of the network."), "%s", on_off(s->web_log));
 		}
+		OptionName(R_TCPWIN, OptionGet(R_TCPWIN), buf, sizeof buf) || snprintf(buf, sizeof buf, "%d", s->tcp_win);
+		Value(R_TCPWIN, L("Ventana de TCP", "TCP window"), L("Una mayor puede acelerar las subidas por la web. Al reiniciar.", "A bigger one can make uploads to the web page faster. After restarting."), "%s", buf);
 		Info_(L("Estado", "State"), "%s", net ? net->GetStateText() : "");
 		break;
 	}
@@ -724,6 +727,7 @@ void CX16Menu::ReadDir(void)
 	DIR dir;
 	FILINFO fi;
 	plat_card_refresh();
+	CExclusions::Get()->Load();               /* excluir.txt, in case it changed */
 	if (f_opendir(&dir, m_Dir) != FR_OK) {
 		Status("%s", L("No se puede abrir la carpeta", "Cannot open the folder"));
 		return;
@@ -731,6 +735,7 @@ void CX16Menu::ReadDir(void)
 	while (f_readdir(&dir, &fi) == FR_OK && fi.fname[0] && m_nEntries < MAX_ENTRIES) {
 		if (fi.fattrib & (AM_HID | AM_SYS)) continue;
 		bool isdir = fi.fattrib & AM_DIR, ok = isdir;
+		if (CExclusions::Get()->IsExcluded(m_Dir, fi.fname, isdir)) continue;
 		switch (m_Browse) {
 		case BrowseImage: ok |= has_ext(fi.fname, ".img") || has_ext(fi.fname, ".iso") || has_ext(fi.fname, ".sdcard"); break;
 		case BrowsePrg: ok |= has_ext(fi.fname, ".prg"); break;
@@ -954,7 +959,7 @@ void CX16Menu::TextDone(void)
 			if (strchr("0123456789-", *p) || ((*p | 32) >= 'a' && (*p | 32) <= 'z')) m_pSet->hostname[n++] = *p;
 		}
 		m_pSet->hostname[n] = 0;
-		if (!n) strcpy(m_pSet->hostname, "x16metal");
+		if (!n) strcpy(m_pSet->hostname, "x16metalcircle");
 		m_bNeedReboot = true;
 		break;
 	}

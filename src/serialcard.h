@@ -3,7 +3,7 @@
  * crystal. Behind the first one there is a WiFi modem; here it is net/modem.cpp. The second
  * one is an RS-232 port; here, a USB serial adapter if there is one.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_SERIALCARD_H
 #define X16METAL_SERIALCARD_H

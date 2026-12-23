@@ -6,7 +6,7 @@
  * picture never tears.  Page flipping and everything else that touches the
  * mailbox happens on core 0.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "display.h"
 #include "idle.h"

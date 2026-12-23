@@ -16,7 +16,7 @@
  * The packet is only touched when it looks exactly like a valid AVI InfoFrame
  * (type, length, correct checksum); otherwise nothing is written.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "hdmi_aspect.h"
 #include <circle/bcm2835.h>

@@ -1,0 +1,34 @@
+# Ficheros y carpetas que NO se muestran en el menu (F12) ni en la web.
+# Files and folders that are NOT shown in the menu (F12) or in the web page.
+#
+# Una entrada por linea; lo que va detras de # se ignora.
+# - Si termina en / o \ es una carpeta; si no, un fichero.
+# - Si empieza por / o \ es una ruta desde la raiz de la SD (puede tener
+#   varias carpetas, por ejemplo /juegos/viejos/); si no, vale para ese
+#   nombre en cualquier carpeta.
+# - Se admiten los comodines * (cualquier texto) y ? (un caracter).
+# - No distingue mayusculas. Los cambios valen sin reiniciar.
+#
+# One entry per line; what follows a # is ignored.
+# - Ending in / or \ it is a folder; otherwise, a file.
+# - Beginning with / or \ it is a path from the root of the card (it can have
+#   several folders, for example /games/old/); otherwise, that name in any
+#   folder.
+# - The wildcards * (any text) and ? (one character) can be used.
+# - Upper and lower case are the same. Changes apply without restarting.
+
+# Arranque de la Raspberry Pi y kernels del emulador
+# Start of the Raspberry Pi and kernels of the emulator
+/bootcode.bin
+/start*.elf
+/fixup*.dat
+/kernel*.img
+/armstub*.bin
+/*.dtb
+/LICENCE*
+/LICENSE
+/README*.md
+/overlays/
+
+# Firmware de la WiFi / WiFi firmware
+/firmware/

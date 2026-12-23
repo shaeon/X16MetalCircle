@@ -2,7 +2,7 @@
  * midicard.c - see midicard.h. Replaces the upstream emulator's midi.c (same entry points).
  *
  * The parsing of the MIDI stream follows it (BSD 2-clause, (c) 2024 MooingLemur).
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "midicard.h"
 #include "uart16550.h"

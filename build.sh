@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# build.sh - builds x16metal for the Raspberry Pi 3 / Zero 2 W (kernel8.img) and
+# build.sh - builds X16MetalCircle for the Raspberry Pi 3 / Zero 2 W (kernel8.img) and
 # the Raspberry Pi 4 / 400 (kernel8-rpi4.img), and assembles an SD card folder
 # (./sdcard) with the firmware files. One card works in both.
 #
@@ -76,7 +76,7 @@ if [[ " $TARGETS " == *" 4 "* ]]; then
 fi
 
 # SD card contents
-cp "$ROOT/boot/config.txt" "$ROOT/boot/cmdline.txt" "$OUT/"
+cp "$ROOT/boot/config.txt" "$ROOT/boot/cmdline.txt" "$ROOT/boot/excluir.txt" "$OUT/"
 FW="$WORK/firmware"; mkdir -p "$FW"
 for f in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat LICENCE.broadcom \
          bcm2711-rpi-4-b.dtb bcm2711-rpi-400.dtb bcm2711-rpi-cm4.dtb; do

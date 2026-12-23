@@ -13,7 +13,7 @@
  *
  * Plain C on a "read sector" function: tested on the PC (tests/host/test_cardguard.c).
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_CARDGUARD_H
 #define X16METAL_CARDGUARD_H

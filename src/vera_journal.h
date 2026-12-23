@@ -19,7 +19,7 @@
  * consumers read it with an acquire load, and publish 'tail' the same way.
  * Works on ARMv7/ARMv8 (cache-coherent SMP) and on x86 for the host tests.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_VERA_JOURNAL_H
 #define X16METAL_VERA_JOURNAL_H

@@ -1,6 +1,6 @@
 /*
  * hosttime.cpp - see hosttime.h
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "hosttime.h"
 #include "summertime.h"

@@ -21,6 +21,9 @@ bool WebValidName (const char *pName);
 // ellas (overlays, firmware, certs, locales, update), todo lo que tienen dentro
 bool WebIsSystem (const char *pPath);
 
+// Con contraseñas dentro (la WiFi, la de la web): ni se enseña ni se baja
+bool WebIsSecret (const char *pPath);
+
 // Una carpeta en la que no se puede poner nada (subir, mover o renombrar dentro)
 bool WebIsSystemFolder (const char *pDir);
 

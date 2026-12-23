@@ -1,4 +1,4 @@
-# x16metal
+# X16MetalCircle
 
 [*Read in English*](README.md)
 
@@ -10,7 +10,7 @@ Port inicial a la Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Grupo de Telegram**: dudas, pruebas y novedades en <https://t.me/x16MetalCircle>
 
-> **Estado: prueba 5 (23 de diciembre de 2026).** Se está probando en una Raspberry Pi 3. La WiFi, la Pi 4, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
+> **Versión 1.0 (diciembre de 2026).** Probada en una Raspberry Pi 3. La WiFi, la Pi 4, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
 
 ## Agradecimientos
 
@@ -27,24 +27,28 @@ Port inicial a la Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 - Al grupo de **RetroWiki** (https://www.retrowiki.es), por su ayuda y por mantener viva la comunidad.
 - Y a todos los que lo prueban, avisan de fallos y ayudan.
 
-Los créditos y la licencia también se ven en el propio emulador: F12, Sistema, «Acerca de x16metal...».
+Los créditos y la licencia también se ven en el propio emulador: F12, Sistema, «Acerca de X16MetalCircle...».
 
 ## Qué hace
 
-- **Menú** con F12 (o Start+Select en un mando), en español e inglés, por páginas: Inicio, Discos, Máquina, Imagen, Mandos, Red, Tarjetas y Sistema. El X16 se para mientras está abierto.
+- **Menú** con F12 (o Start+Select en un mando), en español e inglés, por páginas: Inicio, Discos, Máquina, Imagen, Mandos, Red, Tarjetas y Sistema. El X16 se para mientras está abierto, y la Pi baja al reloj mínimo.
 - **El disco del X16**, que se elige en Discos:
   - una **imagen** (`.img`, FAT32, las mismas de x16-emulator), que se guarda en RAM y se va leyendo por adelantado;
   - o **la propia tarjeta de la Pi**, entera, sin imagen. El X16 no puede cambiar ni borrar los ficheros de arranque de la Pi, la ROM ni los ajustes, ni leer las contraseñas de la WiFi. La tarjeta tiene que ser FAT32 con tabla de particiones MBR.
 - **Máquina**: hasta 2 MB de RAM por bancos, 65C02 o 65C816, cartuchos `.crt` con su NVRAM, el reloj con la suya y la interrupción del YM2151.
 - **Programas**: ficheros `.prg` cargados desde el menú, y carga rápida desde BASIC.
-- **Imagen**: 640×480 a 60 Hz, 4:3 o 16:9, líneas de barrido. El X16 puede seguir el refresco de la pantalla (hasta un 0,8 % más rápido) para que el movimiento sea suave, o ir a su velocidad exacta.
+- **Imagen**: 640×480 a 60 Hz (4:3 o 16:9), o los modos de tele y de monitor hasta 1080p, con la imagen nítida, suave o muy suave, píxeles iguales y líneas de barrido. Si el modo nuevo no se ve, a los 15 segundos vuelve solo el de antes. El X16 puede seguir el refresco de la pantalla (hasta un 0,8 % más rápido) para que el movimiento sea suave, o ir a su velocidad exacta.
 - **Sonido** por HDMI o por la salida de 3,5 mm, con volumen.
 - **Teclado, ratón y cuatro mandos USB**, cada uno en el puerto que elijas, con prueba y asignación de botones.
-- **Red** por cable o WiFi de 2,4 GHz: pone en hora el X16 y tiene una **página web** (`http://x16metal.local/`, o la dirección que sale en el menú) para subir, bajar y borrar ficheros y cambiar de disco.
+- **Red** por cable o WiFi de 2,4 GHz: pone en hora el X16 y tiene una **página web** (`http://x16metalcircle.local/`, o la dirección que sale en el menú):
+  - **ficheros**: subir (con lo que lleva y lo que falta, o arrastrándolos), bajar, renombrar, copiar, mover, sustituir y borrar, crear carpetas y editar textos. Al pulsar un `.img`, `.prg` o `.crt` se abre en el X16;
+  - **configuración**: las opciones del menú, y reiniciar o apagar la Pi;
+  - **registro** (apagado de fábrica): lo que apunta el emulador y una prueba de velocidad de la red.
+  - Los ficheros que necesita la Pi están ocultos y protegidos, y los que tienen contraseñas ni se ven ni se bajan. Lo que deja hacer la web se elige en la página Red.
   - **No tiene contraseña hasta que se la pongas** (página Red): cualquiera de tu red puede usarla. Va por HTTP sin cifrar: no la abras a internet.
 - **Tarjeta MIDI** (en $9F60): con un sintetizador General MIDI dentro del emulador (vale cualquier fichero `.sf2`), un aparato MIDI por USB, o GPIO14 (pin 8) a 31250 baudios.
 - **Tarjeta serie y de red** (en $9FE0): un módem con órdenes AT por la red de la Pi (`ATDT"direccion:puerto"`, `+++`, `ATH`; `ATA6400` espera llamadas en ese puerto) y un puerto RS-232 con un adaptador serie USB. `x16/TERM.PRG` es un terminal mínimo para probarlo.
-- **Menos calor**: el reloj de la Pi va solo a lo que pide el programa, con un límite de temperatura. `x16/temp.csv` apunta temperatura, reloj y carga, y el segundo exacto de cada hueco del sonido (se puede apagar en Sistema).
+- **Menos calor**: el reloj de la Pi va solo a lo que pide el programa, con un límite de temperatura. `x16/temp.csv` apunta temperatura, reloj y carga, y el segundo exacto de cada hueco del sonido (apagado de fábrica: se enciende en Sistema).
 
 ## Instalar
 
@@ -71,6 +75,7 @@ x16/TERM.PRG         terminal mínimo para el módem
 x16/x16.cfg          ajustes (los escribe el emulador)
 x16/nvram.bin        memoria del reloj del X16
 x16/temp.csv         registro de temperatura
+excluir.txt          ficheros que no se enseñan en el menú ni en la web
 firmware/            firmware del chip WiFi de la Pi
 wpa_supplicant.conf  tus redes WiFi (las escribe el menú)
 ```
@@ -104,7 +109,7 @@ Más en [`docs/PORTING.md`](docs/PORTING.md) (en inglés), con los cambios respe
 - La entrada MIDI funciona solo con un aparato USB.
 - Los modos entrelazado y NTSC de VERA están poco probados.
 - La interrupción de un temporizador puede llegar hasta 3 µs tarde.
-- La red, la salida de sonido y el tamaño de la caché del disco cambian al reiniciar la Pi (el menú lo avisa).
+- El modo HDMI, la red, la salida de sonido y el tamaño de la caché del disco cambian al reiniciar la Pi (el menú lo avisa).
 
 ## Asistencia de IA y recursos
 

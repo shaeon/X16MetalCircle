@@ -1,4 +1,4 @@
-# x16metal - Raspberry Pi firmware configuration (64-bit)
+# X16MetalCircle - Raspberry Pi firmware configuration (64-bit)
 # Pi 3 / 3B+ / Zero 2 W: kernel8.img      Pi 4 / 400 / CM4: kernel8-rpi4.img
 arm_64bit=1
 kernel_address=0x80000

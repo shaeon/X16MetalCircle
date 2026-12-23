@@ -1,6 +1,6 @@
 /*
  * midiio.cpp - see midiio.h
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "midiio.h"
 #include "midicard.h"

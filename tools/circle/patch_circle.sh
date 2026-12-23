@@ -137,6 +137,28 @@ if ! grep -q "zxmc_dhcp_checksum" "$UDPC"; then
 		|| { echo "No se pudo aceptar el checksum de DHCP (udpconnection.cpp)"; exit 1; }
 	make -C "$C/lib/net" -j"$JOBS" > /dev/null
 fi
+# La velocidad del enlace y el canal de la WiFi, para las medidas de red del registro
+if ! grep -q "^ether4330_get_link" "$WETH"; then
+	cat "$HERE/ether4330_zxmc_link.c" >> "$WETH"
+fi
+
+# La ventana de recepción de TCP (lo que el otro puede mandar sin esperar
+# respuesta), fija en Circle en 10 segmentos: el emulador la puede cambiar al
+# arrancar (10 a 44). Y dos contadores para el registro: los segmentos que la
+# Pi ha tenido que repetir y los que le han llegado fuera de orden.
+TCPC="$C/lib/net/tcpconnection.cpp"
+if ! grep -q "zxmc_tcp_window" "$TCPC"; then
+	sed -i 's/^#define TCP_CONFIG_WINDOW\t\t(TCP_CONFIG_MSS \* 10)$/unsigned g_nZXTCPWindow = TCP_CONFIG_MSS * 10;\t\/\/ zxmc_tcp_window\n#define TCP_CONFIG_WINDOW\t\tg_nZXTCPWindow/' "$TCPC"
+	[ "$(grep -c "^#define TCP_CONFIG_WINDOW\s*g_nZXTCPWindow$" "$TCPC")" = 1 ] \
+		|| { echo "No se pudo hacer elegible la ventana de TCP (tcpconnection.cpp)"; exit 1; }
+fi
+if ! grep -q "g_nZXTCPResent" "$TCPC"; then
+	sed -i 's/^#define TCP_CONFIG_WINDOW\t\tg_nZXTCPWindow$/&\nunsigned g_nZXTCPResent = 0;\nunsigned g_nZXTCPOutOfOrder = 0;/' "$TCPC"
+	sed -i 's/^\tSendSegment (nFlags, m_nSND_UNA, m_nRCV_NXT, pNetBuffer2);$/&\n\tg_nZXTCPResent++;/' "$TCPC"
+	sed -i 's/^\t\t\t\tif (   nDataLength > 0$/\t\t\t\tif (nDataLength > 0) g_nZXTCPOutOfOrder++;\n&/' "$TCPC"
+	[ "$(grep -c "g_nZXTCPResent" "$TCPC")" = 2 ] && [ "$(grep -c "g_nZXTCPOutOfOrder" "$TCPC")" = 2 ] \
+		|| { echo "No se pudieron poner los contadores de TCP (tcpconnection.cpp)"; exit 1; }
+fi
 make -C "$C/lib/net" -j"$JOBS" > /dev/null
 make -C "$C/addon/wlan" -j"$JOBS" > /dev/null
 make -C "$C/addon/wlan/hostap/wpa_supplicant" -f Makefile.circle -j"$JOBS" > /dev/null

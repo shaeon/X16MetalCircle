@@ -1,5 +1,5 @@
-x16metal: Commander X16 para Raspberry Pi 3 y 4 / for the Raspberry Pi 3 and 4
-https://github.com/shaeon/x16metal
+X16MetalCircle 1.0: Commander X16 para Raspberry Pi 3 y 4 / for the Raspberry Pi 3 and 4
+https://github.com/shaeon/X16MetalCircle
 
 ESPAÑOL
 1. Copia todo a una tarjeta FAT32.
@@ -7,8 +7,9 @@ ESPAÑOL
    github.com/X16Community/x16-emulator/releases).
 3. Enciende la Pi. F12 abre el menú: ahí se eligen discos, red y ajustes.
 En la Pi 4, usa el HDMI que está junto a la alimentación.
-La página web no tiene contraseña hasta que se la pongas en Red.
+La página web (http://x16metalcircle.local) no tiene contraseña hasta que se la pongas en Red.
 Si se para al arrancar, crea x16/x16.cfg con una sola línea: net_mode=0
+excluir.txt dice qué ficheros no se enseñan en el menú ni en la web.
 
 ENGLISH
 1. Copy everything to a FAT32 card.
@@ -16,7 +17,8 @@ ENGLISH
    github.com/X16Community/x16-emulator/releases).
 3. Turn the Pi on. F12 opens the menu: disks, network and settings.
 On the Pi 4, use the HDMI connector next to the power socket.
-The web page has no password until you set one in Network.
+The web page (http://x16metalcircle.local) has no password until you set one in Network.
 If it stops at start-up, create x16/x16.cfg with a single line: net_mode=0
+excluir.txt says which files are not shown in the menu or the web page.
 
 Telegram: https://t.me/x16MetalCircle

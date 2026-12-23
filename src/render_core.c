@@ -5,7 +5,7 @@
  * its share of the display lines (bands of 4 lines, interleaved), then copies
  * those bands into the shared output page.  See machine.c / video_render.c.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include <stdint.h>
 #include <string.h>

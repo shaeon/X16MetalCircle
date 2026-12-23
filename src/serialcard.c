@@ -1,6 +1,6 @@
 /*
  * serialcard.c - see serialcard.h
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "serialcard.h"
 #include "uart16550.h"

@@ -1,4 +1,4 @@
-# x16metal: progreso y pendientes
+# X16MetalCircle (antes x16metal): progreso y pendientes
 
 ## Prueba 1 (22/12/2026)
 Hecho:
@@ -72,18 +72,20 @@ Ideas sin hacer: entrada MIDI por GPIO, capturas de pantalla, depurador, acelera
 - Fernando: la prueba 4 va mejor. Falta su temp.csv.
 - Sistema > Acerca de x16metal (src/about.h, español e inglés), con maqueta aprobada y RetroWiki añadido.
 
-## Publicación en github.com/shaeon/x16metal (23/12/2026)
-- README.md (inglés), README_es.md, LICENSE, LEEME.txt para todos y .github/workflows/build.yml. La ROM no se publica.
-- Falta: conectar GitHub, crear el repositorio vacío y subir main.
+## Versión 1.0 (23/12/2026): nombre nuevo y lo que pidió Shaeon al probar la 5
+El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
+- [x] Menú: fecha y hora en la cabecera, el cursor sube a las pestañas, raya entre opciones e información, versión y red en
+      Inicio, temp.csv en «no», apagar la Pi. Con el menú abierto, el reloj va al mínimo.
+- [x] Imagen: modo HDMI con aviso de 15 s (x16/hdmi.txt), nitidez y píxeles iguales, en config.txt (src/configtxt.cpp).
+- [x] Web de ZXMetalCircle (rama dev, d130e72): ficheros, editor, configuración (con las opciones del menú, CX16Menu::PageOptions),
+      registro, prueba de velocidad, reiniciar y apagar. Sin depurador ni ZXDB. Lo que se pide desde la web lo hace el bucle
+      principal (CKernel::WebRequest). Los textos en inglés, en src/net/webtext.cpp.
+- [x] excluir.txt (src/exclusions.*): ficheros que no se enseñan en el menú ni en la web.
+- [x] Los que tienen contraseñas (wpa_supplicant.conf, x16.cfg) no salen de ninguna manera, tampoco por su nombre corto de la FAT.
+- [x] Red de dev: ventana de TCP, medidas con señal, enlace, canal y paquetes repetidos, prueba de velocidad.
+- Probado en QEMU con tests/net/web_test.py; la imagen en 720p/1080p, la señal de la WiFi y apagar, solo en una placa.
+- El QEMU 8 con red no refresca la pantalla (ni el menú con F12): para verla, el 9.2.4 sin red.
 
-## Prueba 6 (encargo del 23/12/2026; maquetas enviadas, sin programar hasta el visto bueno)
-Decidido: el proyecto pasa a llamarse X16MetalCircle (cabecera, Acerca de, web, x16metalcircle.local, README y repositorio); de
-fábrica sigue en 640x480; de la web de ZXMetalCircle van también configuración, editor, registro con prueba de velocidad y
-reiniciar/apagar. Sin depurador ni ZXDB. Referencia: rama dev de ZXMetalCircle, d130e72.
-- [ ] Menú: cabecera con fecha y hora (con segundos, vacía si no se sabe), cursor que sube a las pestañas, raya entre opciones e
-      información, versión y red en Inicio, registro temp.csv en «no». Lo que se pisa: Text() pinta la celda entera de la letra,
-      más alta que 16 puntos, y se sale de la cabecera.
-- [ ] Imagen: modo HDMI (60 Hz, cuenta atrás de 15 s), nitidez (scaling_kernel 8/6/3), píxeles iguales; en config.txt.
-- [ ] Web de ZXMetalCircle; las acciones de una fila larga no deben salirse de la tabla.
-- [ ] Red de dev: tcpwin, medidas con señal, enlace y paquetes repetidos, prueba de velocidad. (La subida en bloques de 64 KB ya está.)
-- [ ] Nombre nuevo y pruebas.
+## Publicación en github.com/shaeon/X16MetalCircle
+- README.md (inglés), README_es.md, LICENSE, LEEME.txt y .github/workflows/build.yml. La ROM no se publica.
+- Falta: el visto bueno a la tarjeta de la 1.0, conectar GitHub, crear el repositorio vacío y subir main con la etiqueta v1.0.

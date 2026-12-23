@@ -12,7 +12,7 @@
 // Cabecera de un fichero nuevo (cuando no había ninguno)
 static const char DefaultHeader[] =
 	"#\n"
-	"# Configuración de la WiFi de x16metal\n"
+	"# Configuración de la WiFi de X16MetalCircle\n"
 	"#\n"
 	"# Se puede cambiar en el menú (F12), página Red, \"Elegir red WiFi\".\n"
 	"# A mano: una red por bloque network={...}; se conecta a la de más prioridad\n"

@@ -2,10 +2,11 @@
  * network.cpp - see network.h
  *
  * From ZXMetalCircle (Shaeon, Carlos Palmero), adapted.
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "network.h"
-#include "web.h"
+#include "webserver.h"
+#include "netstats.h"
 #include "modem.h"
 #include "../lang.h"
 #include <wlan/bcm4343.h>
@@ -33,10 +34,27 @@ int zxmc_wpa_scan_start(void);
 int zxmc_wpa_scanning(void);
 int zxmc_wpa_get_bss(int nIndex, char *pSSID, int nSize, int *pLevel, int *pFreq, int *pOpen);
 extern "C" int zxmc_wpa_psk_mismatches;
+extern "C" int ether4330_get_rssi(void);
+extern "C" int ether4330_get_link(int *rate, int *channel);
+extern unsigned g_nZXTCPWindow, g_nZXTCPResent, g_nZXTCPOutOfOrder;
 
 static const char From[] = "net";
 
 CNetworkManager *CNetworkManager::s_pThis = 0;
+
+/* for the line that each transfer leaves in the log */
+static void StatsContext(CString *p)
+{
+	const CNetworkManager *net = CNetworkManager::Get();
+	p->Format("%s, %s, %u MHz, tcpwin %u", CMachineInfo::Get()->GetMachineName(), net->IsWiFi() ? "WiFi" : "cable",
+	          CMachineInfo::Get()->GetClockRate(CLOCK_ID_ARM) / 1000000, g_nZXTCPWindow / 1460);
+	int rate, channel;
+	if (net->IsWiFi() && ether4330_get_link(&rate, &channel)) {
+		CString Part;
+		Part.Format(", signal %d dBm, link %d Mbit/s, channel %d", ether4330_get_rssi(), rate / 2, channel);
+		p->Append(Part);
+	}
+}
 
 class CNetStartTask : public CTask
 {
@@ -140,12 +158,16 @@ void CNetworkManager::Bring(void)
 			return;
 		}
 	}
+	g_nZXTCPWindow = (unsigned) m_pSet->tcp_win * 1460;
+	CNetStats::s_pContext = StatsContext;
+	CNetStats::s_pResent = &g_nZXTCPResent;
+	CNetStats::s_pOutOfOrder = &g_nZXTCPOutOfOrder;
 	const u8 *ip = 0, *mask = 0, *gw = 0, *dns = 0;
 #ifdef X16_QEMU                                          /* its DHCP answer never gets here */
 	static const u8 QIP[] = { 10, 0, 2, 15 }, QMASK[] = { 255, 255, 255, 0 }, QGW[] = { 10, 0, 2, 2 }, QDNS[] = { 10, 0, 2, 3 };
 	ip = QIP; mask = QMASK; gw = QGW; dns = QDNS;
 #endif
-	CNetSubSystem *net = new CNetSubSystem(ip, mask, gw, dns, m_pSet->hostname[0] ? m_pSet->hostname : "x16metal",
+	CNetSubSystem *net = new CNetSubSystem(ip, mask, gw, dns, m_pSet->hostname[0] ? m_pSet->hostname : "x16metalcircle",
 	                                       m_bWiFi ? NetDeviceTypeWLAN : NetDeviceTypeEthernet);
 	if (!net->Initialize(FALSE)) {
 		CLogger::Get()->Write(From, LogNotice, "no network device");
@@ -182,10 +204,10 @@ void CNetworkManager::Process(void)
 		new CNTPDaemon(m_pSet->ntp[0] ? m_pSet->ntp : "pool.ntp.org", m_pNet);
 	}
 	if (m_pSet->web) {
-		new CX16Web(m_pNet, m_pSet);
+		new CX16Web(m_pNet);
 		CmDNSPublisher *mdns = new CmDNSPublisher(m_pNet);
 		static const char *Text[] = { "path=/", 0 };
-		mdns->PublishService("x16metal", "_http._tcp", 80, Text);
+		mdns->PublishService("X16MetalCircle", "_http._tcp", 80, Text);
 	}
 }
 

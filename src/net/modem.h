@@ -4,7 +4,7 @@
  * Follows Zimodem (Bo Zimmerman), which is what the real card has: the commands that terminal
  * programs use, with its answers. ATD"host:port" (ATDT: telnet), +++, ATH, ATO, ATA<port> to
  * listen, ATI, ATE, ATQ, ATV, ATX, ATR, ATS, ATW, ATC, ATZ. It runs as a task on core 0.
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_MODEM_H
 #define X16METAL_MODEM_H

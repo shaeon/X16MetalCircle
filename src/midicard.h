@@ -5,7 +5,7 @@
  * (TinySoundFont with an .sf2 file of the SD card) or leaves through USB or GPIO14 (midiio.cpp),
  * and a USB keyboard comes in. The second one has a wavetable board: always the synthesizer.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_MIDICARD_H
 #define X16METAL_MIDICARD_H

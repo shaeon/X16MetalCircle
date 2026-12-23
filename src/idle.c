@@ -1,7 +1,7 @@
 /*
  * idle.c - event-stream setup and the boot self-test that makes WFE sleeping safe.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include <stdint.h>
 #include "idle.h"

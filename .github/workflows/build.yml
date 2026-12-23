@@ -1,4 +1,4 @@
-# Compila x16metal en GitHub: pruebas en el PC, los dos kernels y la tarjeta SD.
+# Compila X16MetalCircle en GitHub: pruebas en el PC, los dos kernels y la tarjeta SD.
 #
 # - En cada push a main, en los pull requests y a mano (Actions > Build > Run
 #   workflow): deja la tarjeta en "Artifacts" del run.
@@ -49,11 +49,11 @@ jobs:
           cp LICENSE LEEME.txt sdcard/
 
       - name: Zip de la tarjeta
-        run: cd sdcard && zip -qr -X ../x16metal-sd.zip .
+        run: cd sdcard && zip -qr -X ../X16MetalCircle-sd.zip .
 
       - uses: actions/upload-artifact@v6
         with:
-          name: x16metal-sd
+          name: X16MetalCircle-sd
           path: sdcard/
 
       - name: Borrador de release (solo con etiquetas vX.YY)
@@ -61,5 +61,5 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           draft: true
-          name: x16metal ${{ github.ref_name }}
-          files: x16metal-sd.zip
+          name: X16MetalCircle ${{ github.ref_name }}
+          files: X16MetalCircle-sd.zip

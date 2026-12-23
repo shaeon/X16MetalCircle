@@ -6,7 +6,7 @@
  * firmware raises with the clock: running slow and busy is cooler than running
  * fast and sleeping.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_GOVERNOR_H
 #define X16METAL_GOVERNOR_H

@@ -9,7 +9,7 @@
  *
  * Pure logic, checked by tests/host/test_framesync.c.
  *
- * License: GPL-3.0-or-later (part of x16metal)
+ * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #ifndef X16METAL_FRAMESYNC_H
 #define X16METAL_FRAMESYNC_H

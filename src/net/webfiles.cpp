@@ -8,15 +8,17 @@
 #include <strings.h>
 
 // Carpetas de la raíz cuyo contenido también es del sistema
-static const char *s_SystemTrees[] = {"overlays", "firmware", "certs", "locales", "update"};
+static const char *s_SystemTrees[] = {"overlays", "firmware"};
 
 // Carpetas de la raíz que usa el emulador: ellas no se tocan, su contenido sí
-static const char *s_SystemFolders[] = {"roms", "hdd", "esxdos_i", "cpm", "docs", "utils", "joysticks",
-					"saves", "snaps", "descargas", "tmp"};
+static const char *s_SystemFolders[] = {"x16"};
 
 // Ficheros de la raíz por nombre exacto
-static const char *s_RootFiles[] = {"config.txt", "cmdline.txt", "excluir.txt", "tnfs.txt",
-				    "bootcode.bin", "LICENSE", "README.md", "README_es.md", "CHANGELOG.md"};
+static const char *s_RootFiles[] = {"config.txt", "cmdline.txt", "excluir.txt", "bootcode.bin",
+				    "LICENSE", "LEEME.txt", "README.md", "README_es.md"};
+
+// Y los del emulador, en su carpeta
+static const char *s_X16Files[] = {"x16/rom.bin", "x16/x16.cfg", "x16/nvram.bin", "x16/hdmi.txt"};
 
 static bool HasExt (const char *pName, const char *pExt)
 {
@@ -115,6 +117,14 @@ bool WebIsSystem (const char *pPath)
 		return true;
 	}
 
+	for (unsigned i = 0; i < sizeof s_X16Files / sizeof s_X16Files[0]; i++)
+	{
+		if (strcasecmp (Path, s_X16Files[i]) == 0)
+		{
+			return true;
+		}
+	}
+
 	const char *pSlash = strchr (Path, '/');
 	if (pSlash != 0)
 	{
@@ -143,12 +153,19 @@ bool WebIsSystem (const char *pPath)
 	       || StartsWith (Path, "LICENCE") || StartsWith (Path, "wpa_supplicant.conf");
 }
 
+bool WebIsSecret (const char *pPath)
+{
+	char Path[512];
+	WebNormalizePath (pPath, Path, sizeof Path);
+	return StartsWith (Path, "wpa_supplicant") || StartsWith (Path, "x16/x16.cfg");
+}
+
 // El editor de textos
 
 bool WebIsTextName (const char *pName)
 {
 	static const char *Exts[] = {".txt", ".cfg", ".ini", ".conf", ".pok", ".md", ".log", ".csv",
-				     ".json", ".xml", ".nfo", ".diz", ".asm", ".htm", ".html", ".sh"};
+				     ".json", ".xml", ".nfo", ".diz", ".asm", ".htm", ".html", ".sh", ".bas", ".inc", ".s"};
 	for (unsigned i = 0; i < sizeof Exts / sizeof Exts[0]; i++)
 	{
 		if (HasExt (pName, Exts[i]))
