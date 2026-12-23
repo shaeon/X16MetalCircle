@@ -51,3 +51,10 @@ Falta que Fernando pruebe (no se puede probar sin placas):
 - lo pendiente de la prueba 2: Second Reality entera y temp.csv; Pi 4.
 - WiFi y cable, web, hora; MIDI por USB y GPIO14; adaptador serie USB; sonido y temperatura de esta versión.
 Ideas sin hacer: entrada MIDI por GPIO, capturas de pantalla, depurador, acelerar el 65C02 y el PSG.
+
+## 23/12/2026: Fernando ve aún algo raro en la chica del caballo (los créditos, arreglados)
+- Cuadros 30280-30325 (la caída): la imagen sale partida. Lo hace la demo: copia el búfer a la pantalla visible de
+  abajo arriba, a 30 por segundo y en unos 1,5 cuadros, y se cruza con el barrido. Con BATCH_MAX = 1 (paso a paso)
+  el corte sale en la misma línea (2-4 de diferencia), así que no es de los atajos del emulador.
+- Los escalones de los bordes son el efecto gelatina. Coste: más que la media, menos que la cara girando (18800-20400).
+- Falta saber si es eso lo que ve: pedido vídeo, temp.csv y comparar con el x16emu oficial.
