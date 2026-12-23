@@ -21,7 +21,7 @@ CX16Display *CX16Display::s_pThis = 0;
 
 CX16Display::CX16Display(unsigned nRenderers, boolean bIntScale)
 :	m_nRenderers(nRenderers),
-	m_nFbW(W), m_nFbH(H), m_nX(0), m_nY(0), m_bIntScale(bIntScale),
+	m_nFbW(W), m_nFbH(H), m_nX(0), m_nY(0), m_nStep(H), m_bIntScale(bIntScale),
 	m_pFB(0), m_pBase(0), m_nPitch(0),
 	m_nComplete(0), m_nShown(0), m_bMenu(FALSE), m_pMenu(0),
 	m_nSlot(0), m_nLastNew(0), m_nRepeated(0), m_nSyncChecks(0), m_nSyncBad(0), m_nNextCheck(0)
@@ -47,12 +47,13 @@ boolean CX16Display::Initialize(void)
 				m_nFbH = (int) Dim.nHeight / k;
 				m_nX = (m_nFbW - W) / 2 & ~3;           /* (rows are written 8 bytes at a time) */
 				m_nY = (m_nFbH - H) / 2;
+				m_nStep = m_nFbH - m_nY;        /* the pages share their black borders: the firmware takes 4096 lines */
 			}
 			CLogger::Get()->Write("display", LogNotice, "%ux%u, scale %d: frame buffer %dx%d",
 			                      Dim.nWidth, Dim.nHeight, k, m_nFbW, m_nFbH);
 		}
 	}
-	m_pFB = new CBcmFrameBuffer(m_nFbW, m_nFbH, 16, m_nFbW, m_nFbH * (PAGES + 1));
+	m_pFB = new CBcmFrameBuffer(m_nFbW, m_nFbH, 16, m_nFbW, m_nStep * PAGES + m_nFbH);
 	if (!m_pFB->Initialize()) {
 		return FALSE;
 	}
@@ -62,13 +63,13 @@ boolean CX16Display::Initialize(void)
 	if (m_nPitch < (unsigned) m_nFbW * 2) {
 		return FALSE;
 	}
-	memset(m_pBase, 0, (size_t) m_nPitch * m_nFbH * (PAGES + 1));
+	memset(m_pBase, 0, (size_t) m_nPitch * (m_nStep * PAGES + m_nFbH));
 	return TRUE;
 }
 
 volatile u16 *CX16Display::Row(unsigned page, int y) const
 {
-	return (volatile u16 *) (m_pBase + ((size_t) page * m_nFbH + m_nY + y) * m_nPitch) + m_nX;
+	return (volatile u16 *) (m_pBase + ((size_t) page * m_nStep + m_nY + y) * m_nPitch) + m_nX;
 }
 
 u8 *CX16Display::AcquirePage(unsigned seq, unsigned *pitch)
@@ -120,7 +121,7 @@ void CX16Display::Poll(void)
 		}
 	}
 	if (show != m_nShown) {
-		m_pFB->SetVirtualOffset(0, ((show - 1) % PAGES) * m_nFbH);
+		m_pFB->SetVirtualOffset(0, ((show - 1) % PAGES) * m_nStep);
 		__atomic_store_n(&m_nShown, show, __ATOMIC_RELEASE);
 		x16_wake();                       /* a renderer may be waiting for the page */
 	}
@@ -214,7 +215,7 @@ void CX16Display::ShowMenu(boolean show)
 	m_bMenu = show;
 	if (!show) {                              /* (the first Present() shows the menu) */
 		unsigned c = m_nComplete;
-		m_pFB->SetVirtualOffset(0, (c ? ((c - 1) % PAGES) : 0) * m_nFbH);
+		m_pFB->SetVirtualOffset(0, (c ? ((c - 1) % PAGES) : 0) * m_nStep);
 	}
 }
 
@@ -225,7 +226,7 @@ void CX16Display::Present(void)
 		const u64 *in = (const u64 *) (m_pMenu + W * y);
 		for (int i = 0; i < W / 4; i++) out[i] = in[i];
 	}
-	m_pFB->SetVirtualOffset(0, MENU_PAGE * m_nFbH);
+	m_pFB->SetVirtualOffset(0, MENU_PAGE * m_nStep);
 }
 
 /* the next character of a UTF-8 text, as Latin-1 (what the font has) */

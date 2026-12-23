@@ -47,6 +47,7 @@ private:
 	unsigned m_nRenderers;
 	int m_nFbW, m_nFbH;           /* frame buffer size: 640x480, or more with a black frame */
 	int m_nX, m_nY;               /* where the picture is in it */
+	int m_nStep;                  /* lines from one page to the next */
 	boolean m_bIntScale;
 	CBcmFrameBuffer *m_pFB;
 	CCharGenerator m_Font;
