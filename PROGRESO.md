@@ -75,3 +75,15 @@ Ideas sin hacer: entrada MIDI por GPIO, capturas de pantalla, depurador, acelera
 ## Publicación en github.com/shaeon/x16metal (23/12/2026)
 - README.md (inglés), README_es.md, LICENSE, LEEME.txt para todos y .github/workflows/build.yml. La ROM no se publica.
 - Falta: conectar GitHub, crear el repositorio vacío y subir main.
+
+## Prueba 6 (encargo del 23/12/2026; maquetas enviadas, sin programar hasta el visto bueno)
+Decidido: el proyecto pasa a llamarse X16MetalCircle (cabecera, Acerca de, web, x16metalcircle.local, README y repositorio); de
+fábrica sigue en 640x480; de la web de ZXMetalCircle van también configuración, editor, registro con prueba de velocidad y
+reiniciar/apagar. Sin depurador ni ZXDB. Referencia: rama dev de ZXMetalCircle, d130e72.
+- [ ] Menú: cabecera con fecha y hora (con segundos, vacía si no se sabe), cursor que sube a las pestañas, raya entre opciones e
+      información, versión y red en Inicio, registro temp.csv en «no». Lo que se pisa: Text() pinta la celda entera de la letra,
+      más alta que 16 puntos, y se sale de la cabecera.
+- [ ] Imagen: modo HDMI (60 Hz, cuenta atrás de 15 s), nitidez (scaling_kernel 8/6/3), píxeles iguales; en config.txt.
+- [ ] Web de ZXMetalCircle; las acciones de una fila larga no deben salirse de la tabla.
+- [ ] Red de dev: tcpwin, medidas con señal, enlace y paquetes repetidos, prueba de velocidad. (La subida en bloques de 64 KB ya está.)
+- [ ] Nombre nuevo y pruebas.
