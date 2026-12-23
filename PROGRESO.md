@@ -67,3 +67,7 @@ Ideas sin hacer: entrada MIDI por GPIO, capturas de pantalla, depurador, acelera
   huecos del cuadro 7200; en el caballo no salían huecos, así que falta confirmarlo en la Pi.
 - Búfer de sonido de 63 a 85 ms (unos 10 ms más de retardo). temp.csv: línea "# segundo: sound gaps" por cada hueco.
 - Si sigue: mirar esas líneas (si la máquina pasa del 100 % a 1200 MHz, hay que acelerar el 65C02; si no, es otra cosa).
+
+## Prueba 5 (23/12/2026)
+- Fernando: la prueba 4 va mejor. Falta su temp.csv.
+- Sistema > Acerca de x16metal (src/about.h, español e inglés), con maqueta aprobada y RetroWiki añadido.

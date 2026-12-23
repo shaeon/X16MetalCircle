@@ -4,7 +4,7 @@ A bare-metal port of the [X16Community x16-emulator](https://github.com/X16Commu
 built on [Circle](https://github.com/rsta2/circle) (via circle-stdlib), in the style of
 [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle). No Linux, no SDL: the Pi boots straight into the emulator.
 
-> **Status: test 4 (23-Dec-2026).** One card for the Pi 3 / 3B+ / Zero 2 W (`kernel8.img`) and the Pi 4 / 400 (`kernel8-rpi4.img`).
+> **Status: test 5 (23-Dec-2026).** One card for the Pi 3 / 3B+ / Zero 2 W (`kernel8.img`) and the Pi 4 / 400 (`kernel8-rpi4.img`).
 > Checked in QEMU with ROM R49 (on its Pi 4 without USB or network). **Not yet checked on real boards**: WiFi, the Pi 4's network,
 > MIDI over USB and GPIO14, the USB serial adapter, and the sound and heat of this version.
 
@@ -104,6 +104,16 @@ bitmap layer and a line-interrupt raster effect, then checks:
 
 See `docs/PORTING.md` for the architecture and the list of changes against upstream.
 
+## Authors and thanks
+
+First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github.com/benitoss)).
+Improvements and current version: **Shaeon (Carlos Palmero)** ([shaeon](https://github.com/shaeon)).
+
+Thanks to Michael Steil and the X16Community (x16-emulator), Frank van den Hoef (VERA), MooingLemur (MIDI and serial cards), Stephen Horn (cartridges),
+Mike Chambers and Paul Robson (65C02), Aaron Giles (ymfm), René Stange (Circle), Stephan Mühlstrasser (circle-stdlib), David Murray (the Commander X16),
+Bernhard Schelling and Steve Folta (TinySoundFont), Tim Brechbill (TimGM6mb), Bo Zimmerman (Zimodem), Jouni Malinen and others (wpa_supplicant),
+ChaN (FatFs), the RetroWiki group, and all who test it. The same list is in the menu: System → About x16metal (`src/about.h`).
+
 ## Licence
 
 x16metal glue: GPL-3.0-or-later. Upstream emulator: BSD 2-clause (`x16core/LICENSE.x16emu`); ymfm: BSD (`x16core/ymfm/LICENSE`);
@@ -113,4 +123,4 @@ Circle/circle-stdlib: GPL-3.0 / their own licences; wpa_supplicant: BSD; TinySou
 
 ## AI assistance
 
-The changes of tests 1 to 4 were made with the help of Claude (Anthropic).
+The changes of tests 1 to 5 were made with the help of Claude (Anthropic).

@@ -31,7 +31,7 @@ public:
 
 private:
 	enum TPage { PgHome, PgDisks, PgMachine, PgPicture, PgPads, PgNet, PgCards, PgSystem, PgCount };
-	enum TScreen { ScrPage, ScrBrowse, ScrText, ScrPadTest, ScrPadMap, ScrDate, ScrWiFi };
+	enum TScreen { ScrPage, ScrBrowse, ScrText, ScrPadTest, ScrPadMap, ScrDate, ScrWiFi, ScrAbout };
 	enum TBrowse { BrowseImage, BrowsePrg, BrowseCart, BrowseSF2 };
 	enum TKind { KInfo, KAction, KValue };
 	struct TRow { int id; TKind kind; char label[60]; char value[80]; const char *help; };
@@ -65,6 +65,7 @@ private:
 	void DrawPadMap(void);
 	void DrawDate(void);
 	void DrawWiFi(void);
+	void DrawAbout(void);
 	void Status(const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 	void StartBrowse(TBrowse what);

@@ -31,7 +31,7 @@
 #include "midiio.h"
 #include <circle/sched/scheduler.h>
 
-#define X16METAL_VERSION "test 4 (23-Dec-2026)"
+#define X16METAL_VERSION "test 5 (23-Dec-2026)"
 
 class CKernel;
 

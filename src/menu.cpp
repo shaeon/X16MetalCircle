@@ -9,6 +9,7 @@
  * License: GPL-3.0-or-later (part of x16metal)
  */
 #include "menu.h"
+#include "about.h"
 #include "lang.h"
 #include "hdmi_aspect.h"
 #include "hosttime.h"
@@ -47,7 +48,7 @@ enum {                                    /* rows */
 	R_PORT1, R_PORT2, R_PORT3, R_PORT4, R_PADTEST, R_MAP1, R_MAP2, R_MAP3, R_MAP4,
 	R_NETMODE, R_WIFI, R_TIMENET, R_DATE, R_TZ, R_DST, R_WEB, R_WEBPASS, R_HOSTNAME,
 	R_MIDI, R_MIDIOUT, R_SF2, R_MIDIVOL, R_SERIAL,
-	R_LANG, R_CLOCK, R_THERM, R_LOG
+	R_LANG, R_CLOCK, R_THERM, R_LOG, R_ABOUT
 };
 
 CX16Menu::CX16Menu(CX16Display *d, CX16Input *i, TSettings *s, const char *cfg)
@@ -273,7 +274,8 @@ void CX16Menu::BuildPage(void)
 		if (s->therm_limit) Value(R_THERM, L("Límite de temperatura", "Temperature limit"), L("Al llegar, baja el reloj por pasos.", "From there on, the clock goes down in steps."), "%d °C", s->therm_limit);
 		else Value(R_THERM, L("Límite de temperatura", "Temperature limit"), L("Al llegar, baja el reloj por pasos.", "From there on, the clock goes down in steps."), "%s", L("no", "off"));
 		Value(R_LOG, L("Registro (x16/temp.csv)", "Log (x16/temp.csv)"), L("Temperatura, reloj y carga cada 10 segundos.", "Temperature, clock and load every 10 seconds."), "%s", on_off(s->therm_log));
-		Info_("x16metal", "%s", Info.version ? Info.version : "");
+		Action(R_ABOUT, L("Acerca de x16metal...", "About x16metal..."), L("Quién lo ha hecho, agradecimientos y licencia.", "Who made it, thanks and licence."),
+		       "%s", Info.version ? Info.version : "");
 		if (Info.temp) Info_(L("Temperatura y reloj", "Temperature and clock"), "%u °C, %u MHz (%u-%u)", Info.temp, Info.mhz, Info.minMHz, Info.maxMHz);
 		Info_(L("Cuadros", "Frames"), "%llu (%s)", (unsigned long long) machine_frames(), machine_has_renderers() ? L("2 dibujantes", "2 renderers") : "!");
 		break;
@@ -450,6 +452,10 @@ void CX16Menu::Activate(int id)
 		memset(m_NewMap.btn, 255, sizeof m_NewMap.btn);
 		m_Screen = ScrPadMap;
 		m_pInput->SetPadCapture(TRUE);
+		break;
+	case R_ABOUT:
+		m_nTop = 0;
+		m_Screen = ScrAbout;
 		break;
 	case R_DATE: {
 		uint8_t d[7];
@@ -986,6 +992,14 @@ boolean CX16Menu::Step(void)
 			} else {
 				NavList(k, m_nWiFi);
 			}
+		} else if (m_Screen == ScrAbout) {
+			if (k == NavBack || k == NavEnter) Back();
+			else if (k == NavUp) m_nTop--;
+			else if (k == NavDown) m_nTop++;
+			else if (k == NavLeft || k == NavPageUp || k == NavPrevTab) m_nTop -= ROWS;
+			else if (k == NavRight || k == NavPageDown || k == NavNextTab) m_nTop += ROWS;
+			if (m_nTop > ABOUT_LINES - ROWS) m_nTop = ABOUT_LINES - ROWS;
+			if (m_nTop < 0) m_nTop = 0;
 		} else if (m_Screen == ScrDate) {
 			static const int LO[5] = { 1, 1, 24, 0, 0 }, HI[5] = { 31, 12, 99, 23, 59 };
 			if (k == NavBack) Back();
@@ -1083,9 +1097,27 @@ void CX16Menu::Draw(void)
 	case ScrPadTest: DrawPadTest(); break;
 	case ScrPadMap: DrawPadMap(); break;
 	case ScrDate: DrawDate(); break;
+	case ScrAbout: DrawAbout(); break;
 	case ScrWiFi: DrawWiFi(); break;
 	}
 	m_pDisplay->Present();
+}
+
+void CX16Menu::DrawAbout(void)
+{
+	DrawFrame(L("Acerca de x16metal", "About x16metal"));
+	char t[80];
+	snprintf(t, sizeof t, "x16metal %s", Info.version ? Info.version : "");
+	m_pDisplay->Text(16, 44, t, C_DIM, C_BG);
+	snprintf(t, sizeof t, "%d-%d / %d", m_nTop + 1, m_nTop + ROWS, (int) ABOUT_LINES);
+	m_pDisplay->Text(CX16Display::W - 16 - m_pDisplay->TextWidth(t), 44, t, C_DIM, C_BG);
+	for (int r = 0; r < ROWS && m_nTop + r < ABOUT_LINES; r++) {
+		const char *l = L(ABOUT_ES[m_nTop + r], ABOUT_EN[m_nTop + r]);
+		bool heading = l[0] == '#';
+		m_pDisplay->Text(16, 69 + r * 19, l + heading, heading ? C_HI : C_FG, C_BG);
+	}
+	Footer(L("Arriba y abajo: mover   Izquierda y derecha: página   Esc: volver",
+	         "Up and down: move   Left and right: page   Esc: back"), "");
 }
 
 void CX16Menu::DrawBrowser(void)

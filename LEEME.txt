@@ -1,14 +1,17 @@
-x16metal - prueba 4 (23/12/2026) para Raspberry Pi 3 y 4
+x16metal - prueba 5 (23/12/2026) para Raspberry Pi 3 y 4
 ========================================================
 
 INSTALAR
 - Lo mejor es una tarjeta nueva en FAT32: copia todo y añade tu
   X16DEMO.IMG a la carpeta x16.
-- Si ya tienes la prueba 3: copia encima solo kernel8.img y
+- Si ya tienes la prueba 3 o la 4: copia encima solo kernel8.img y
   kernel8-rpi4.img, y borra x16/temp.csv.
 - Si tienes la prueba 2: copia todo encima y borra x16/temp.csv y
   x16/x16.cfg (los ajustes empiezan de nuevo).
 - Pi 4: usa el HDMI que está junto a la alimentación.
+
+CAMBIOS DE LA PRUEBA 5
+- Sistema > Acerca de x16metal: autores, agradecimientos y licencia.
 
 CAMBIOS DE LA PRUEBA 4
 - Menos trabajo en las escenas que copian imágenes (la chica del caballo),
