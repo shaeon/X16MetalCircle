@@ -87,6 +87,7 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
       X16MetalCircle-<versión>-sd.zip y la versión sale de src/version.h (el workflow comprueba que coincide con la etiqueta).
       Sin certificados válidos no se instala nada. Probada en QEMU con tests/net/update_server.py: instalación completa, certificado
       falso, paquete dañado e instalación cortada. Con el GitHub de verdad, cuando haya una release.
+- Arranca en inglés la primera vez (lo propuso Fernando); quien ya tiene x16.cfg conserva su idioma.
 - VERA: 48.0.1, la última de vera-module (24223b2). Opciones de x16-emulator para la 1.1: carpeta como disco (HostFS), pegar texto y
   cargar BASIC en texto, NMI, captura de pantalla, salida de los programas en el registro.
 - Probado en QEMU con tests/net/web_test.py; la imagen en 720p/1080p, la señal de la WiFi y apagar, solo en una placa.

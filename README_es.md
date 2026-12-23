@@ -31,7 +31,7 @@ Los créditos y la licencia también se ven en el propio emulador: F12, Sistema,
 
 ## Qué hace
 
-- **Menú** con F12 (o Start+Select en un mando), en español e inglés, por páginas: Inicio, Discos, Máquina, Imagen, Mandos, Red, Tarjetas y Sistema. El X16 se para mientras está abierto, y la Pi baja al reloj mínimo.
+- **Menú** con F12 (o Start+Select en un mando), en inglés y español (arranca en inglés: se cambia en System, «Language»), por páginas: Inicio, Discos, Máquina, Imagen, Mandos, Red, Tarjetas y Sistema. El X16 se para mientras está abierto, y la Pi baja al reloj mínimo.
 - **El disco del X16**, que se elige en Discos:
   - una **imagen** (`.img`, FAT32, las mismas de x16-emulator), que se guarda en RAM y se va leyendo por adelantado;
   - o **la propia tarjeta de la Pi**, entera, sin imagen. El X16 no puede cambiar ni borrar los ficheros de arranque de la Pi, la ROM ni los ajustes, ni leer las contraseñas de la WiFi. La tarjeta tiene que ser FAT32 con tabla de particiones MBR.

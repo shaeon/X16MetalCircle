@@ -33,7 +33,7 @@ struct TKey {
 #define PORT(i)            { "pad_port" #i, offsetof(TSettings, pad_port[i - 1]), 0, 0, 4, i, 0 }
 
 static const TKey KEYS[] = {
-	NUM(lang, 0, 1, 0),
+	NUM(lang, 0, 1, 1),
 	STR(disk, ""), STR(prg_dir, "SD:/x16"), STR(img_dir, "SD:/x16"), STR(cart, ""),
 	NUM(fast_load, 0, 1, 1), NUM(run_prg, 0, 1, 1), NUM(cache_mb, 8, 600, 256),
 	NUM(ram_banks, 1, 256, 64), NUM(keymap, 0, 27, 0), NUM(cpu816, 0, 1, 0),

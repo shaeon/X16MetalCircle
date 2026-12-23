@@ -6,6 +6,7 @@ ESPAÑOL
 2. Pon la ROM del X16 en x16/rom.bin (no va incluida: viene con x16-emulator,
    github.com/X16Community/x16-emulator/releases).
 3. Enciende la Pi. F12 abre el menú: ahí se eligen discos, red y ajustes.
+   Arranca en inglés: para ponerlo en español, System, Language.
 En la Pi 4, usa el HDMI que está junto a la alimentación.
 La página web (http://x16metalcircle.local) no tiene contraseña hasta que se la pongas en Red.
 Si se para al arrancar, crea x16/x16.cfg con una sola línea: net_mode=0

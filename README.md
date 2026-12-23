@@ -31,7 +31,7 @@ The credits and the licence can also be seen in the emulator itself: F12, System
 
 ## What it does
 
-- **Menu** with F12 (or Start+Select on a gamepad), in Spanish and English, in pages: Home, Disks, Machine, Picture, Pads, Network, Cards and System. The X16 pauses while it is open, and the Pi goes down to its lowest clock.
+- **Menu** with F12 (or Start+Select on a gamepad), in English and Spanish (it starts in English: System page, "Language"), in pages: Home, Disks, Machine, Picture, Pads, Network, Cards and System. The X16 pauses while it is open, and the Pi goes down to its lowest clock.
 - **The X16's disk**, chosen in Disks:
   - an **image** (`.img`, FAT32, the same as x16-emulator's), kept in RAM and read ahead in the background;
   - or **the Pi's own card**, whole, with no image. The files the Pi needs to start, the ROM and the settings cannot be changed or deleted from the X16, and it cannot read the WiFi passwords. The card must be FAT32 with an MBR partition table.

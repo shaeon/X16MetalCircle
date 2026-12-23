@@ -1,5 +1,5 @@
 # web_test.py [port]: the web page of a running X16MetalCircle (QEMU, see build.sh), checked from
-# outside. The card needs web_log=1, the disk image x16/X16DEMO.IMG in use and a wpa_supplicant.conf.
+# outside. The card needs lang=0, web_log=1, the disk image x16/X16DEMO.IMG in use and a wpa_supplicant.conf.
 import re,sys,os,time,subprocess,html,urllib.parse
 B='http://127.0.0.1:%s'%(sys.argv[1] if len(sys.argv)>1 else '8080'); bad=0; Q=urllib.parse.quote
 def curl(*a): return subprocess.run(['curl','-s','-m','60',*a],capture_output=True).stdout

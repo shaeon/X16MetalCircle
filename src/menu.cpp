@@ -37,7 +37,7 @@ extern "C" {
 #include "serialcard.h"
 }
 
-int g_lang = 0;
+int g_lang = 1;
 
 static const u32 C_BG = 0xFF101830, C_FG = 0xFFE0E0E0, C_SEL = 0xFF3060C0, C_HI = 0xFFFFD040,
                  C_DIM = 0xFF90A0B0, C_OFF = 0xFF546074, C_TITLE = 0xFF204080, C_OK = 0xFF60E080, C_WARN = 0xFFFF8060;
