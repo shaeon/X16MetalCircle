@@ -4,6 +4,7 @@
 
 #define DISK_CARD  "@card"        /* TSettings::disk: the Pi's own SD card */
 #define PADMAPS    8
+#define HDMI_MARK  "SD:/x16/hdmi.txt"     /* a new HDMI mode waits to be confirmed: the old one */
 
 struct TPadMap {
 	unsigned      id;         /* USB vendor << 16 | product, 0 = free          */
@@ -28,6 +29,9 @@ struct TSettings {
 	int      ym_irq;          /* IRQ line of the YM2151                        */
 	/* picture and sound */
 	int      video_mode;      /* 640x480@60 either way: 0 = 4:3, 1 = 16:9 (AVI InfoFrame aspect bits) */
+	int      hdmi_mode;       /* 0 = 640x480, see g_hdmi_modes                 */
+	int      sharp;           /* how the GPU scales: 0 = sharp, 1 = soft, 2 = very soft */
+	int      int_scale;       /* whole scale factor, with a black frame        */
 	int      sync_video;      /* one X16 frame per refresh of the display (0.8 % faster), or exact speed */
 	int      scanlines;       /* 0 = none, 1 = soft, 2 = strong                */
 	int      hdmi_audio;      /* 0 = 3.5 mm jack (PWM)                         */
@@ -44,6 +48,11 @@ struct TSettings {
 	char     ntp[64];
 	int      web;             /* 0 = off, 1 = full, 2 = read only              */
 	char     web_password[33];
+	int      web_protect;     /* the files of the system cannot be changed     */
+	int      web_config;      /* settings from the web page                    */
+	int      web_edit;        /* text editor                                   */
+	int      web_log;         /* the log and the speed test                    */
+	int      tcp_win;         /* TCP receive window in segments (10 = Circle's), 10..44 */
 	/* expansion cards */
 	int      midi_addr;       /* MIDI card: I/O address, 0 = not fitted        */
 	int      midi_out;        /* 0 = built-in synthesizer, 1 = USB, 2 = GPIO14 */
@@ -59,7 +68,10 @@ struct TSettings {
 void SettingsDefaults(TSettings *s);
 void SettingsLoad(TSettings *s, const char *path);
 bool SettingsSave(const TSettings *s, const char *path);
-/* make SD:/config.txt say hdmi_group=1 / hdmi_mode=1 (640x480@60, VIC 1) and, for HDMI audio,
+#define HDMI_MODES 7
+struct THdmiMode { const char *value, *es, *en; };     /* value: as in configtxt.h */
+extern const THdmiMode g_hdmi_modes[HDMI_MODES];
+/* make SD:/config.txt say the chosen HDMI mode and scaling_kernel and, for HDMI audio,
  * hdmi_drive=2 / hdmi_force_edid_audio=1; true if the file had to change (reboot needed) */
 bool SettingsApplyBootConfig(const TSettings *s);
 extern const char *const g_keymaps[28];

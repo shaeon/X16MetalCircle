@@ -37,6 +37,11 @@ int main(void)
 	check("no change inside the 5 C margin", g.cap == 600);
 	for (int i = 0; i < 10; i++) governor_temperature(&g, 65, 75);
 	check("cool again: limit removed", g.cap == 1200);
+	governor_init(&g, 600, 1400);
+	run(&g, 1500, 1, GOV_AUTO, 0);
+	unsigned top = g.cur;
+	for (int i = 0; i < 12; i++) { governor_relax(&g); run(&g, 200, 1, GOV_AUTO, 0); }
+	check("at the BASIC prompt it comes down in 2 s", top == 1400 && g.cur == 600);
 	governor_init(&g, 600, 1500);
 	check("Pi 4 range", run(&g, 1400, 20, GOV_AUTO, 0) == 1500);
 	return bad;

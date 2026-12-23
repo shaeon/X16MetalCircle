@@ -31,7 +31,8 @@
 #include "midiio.h"
 #include <circle/sched/scheduler.h>
 
-#define X16METAL_VERSION "test 5 (23-Dec-2026)"
+#define X16METAL_VERSION    "1.0"
+#define X16METAL_VERSION_ES "1.0"
 
 class CKernel;
 
@@ -124,6 +125,8 @@ private:
 	TSettings       m_Settings;
 	governor_t      m_Governor;
 	unsigned        m_nMHz;             /* measured clock */
+	bool            m_bResting;         /* menu open: clock at the minimum */
+	int             m_nBootMode;        /* HDMI mode that the Pi started with */
 	unsigned        m_nTemp;
 	unsigned        m_nLoad[3];         /* %: machine core, renderers */
 	unsigned        m_nLate;            /* late frames since the last log line */

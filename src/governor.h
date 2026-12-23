@@ -25,12 +25,15 @@ typedef struct {
 	unsigned quiet;         /* calls in a row without raising the clock       */
 } governor_t;
 
+#define GOV_SHORT      10u  /* and at the BASIC prompt, where nothing is about to happen */
 #define GOV_STEP       100u /* MHz */
 #define GOV_TARGET     70u  /* % of load aimed at                             */
 #define GOV_HIGH       80u  /* % of load that raises the clock                */
 #define GOV_QUIET      100u /* calls (20 s) before lowering it: longer than the
                              * black screens between the scenes of a demo      */
 
+/* the X16 waits at the BASIC prompt: come down after GOV_SHORT calls instead of GOV_QUIET */
+void governor_relax(governor_t *g);
 void governor_init(governor_t *g, unsigned min_mhz, unsigned max_mhz);
 /* every 200 ms: load % of the busiest core, frames that ended late, warp on.
  * Returns the clock to use (MHz). */

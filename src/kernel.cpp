@@ -69,7 +69,7 @@ CKernel::CKernel(void)
 	m_Throttle(CPUSpeedLow),              /* the governor raises it when needed */
 	m_pDisplay(0),
 	m_pInput(0), m_pMenu(0), m_pCores(0), m_pPWM(0), m_pHDMI(0),
-	m_nMHz(0), m_nTemp(0), m_nLate(0), m_nUnder(0), m_nOver(0), m_nGlitchLines(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
+	m_nMHz(0), m_bResting(false), m_nBootMode(0), m_nTemp(0), m_nLate(0), m_nUnder(0), m_nOver(0), m_nGlitchLines(0), m_nTickLoad(0), m_nTickTherm(0), m_nTickLog(0), m_nLogRows(0), m_nLogDrawn(0),
 	m_nNVRAMAge(0), m_nSeconds(0), m_bTimeKnown(false), m_nSerialBaud(0), m_pRom(0), m_nRomSize(0)
 {
 	mActLED.Blink(2);
@@ -155,6 +155,14 @@ void CKernel::SetClock(unsigned nMHz)
 /* called on core 0 a hundred times per second (nTicks: 1/100 s) */
 void CKernel::ClockAndHeat(unsigned nTicks)
 {
+	/* with the menu open the X16 is stopped: the minimum clock is enough. On leaving, back
+	 * to what the program needed */
+	bool bRest = machine_is_paused();
+	if (bRest != m_bResting) {
+		m_bResting = bRest;
+		SetClock(bRest ? m_Governor.min : m_Governor.cur);
+		m_pMenu->Info.mhz = m_nMHz;
+	}
 	unsigned nElapsed = nTicks - m_nTickLoad;
 	bool bHurry = m_Settings.clock_mode == GOV_AUTO && m_Governor.cur < m_Governor.cap && nElapsed >= 2 && machine_is_late();
 	if (nElapsed >= 20 || bHurry) {                         /* every 200 ms, or as soon as a frame is late: load and clock */
@@ -188,6 +196,9 @@ void CKernel::ClockAndHeat(unsigned nTicks)
 			unsigned load = m_nLoad[0];
 			for (unsigned i = 1; i < 3; i++) {
 				if (m_nLoad[i] > load) load = m_nLoad[i];
+			}
+			if (!late && !warp && machine_at_prompt()) {
+				governor_relax(&m_Governor);
 			}
 			unsigned before = m_Governor.cur;
 			unsigned f = governor_update(&m_Governor, m_Settings.clock_mode, load, late, warp);
@@ -326,14 +337,15 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		m_Logger.Write("x16metal", LogNotice, "config.txt updated, rebooting");
 		return ShutdownReboot;
 	}
-	m_pDisplay = new CX16Display(2);
+	m_pDisplay = new CX16Display(2, m_Settings.int_scale && m_Settings.hdmi_mode);
 	if (!m_pDisplay->Initialize()) {
 		Fatal("frame buffer init failed");
 		return ShutdownHalt;
 	}
 	CX16Display *d = m_pDisplay;
+	m_nBootMode = m_Settings.hdmi_mode;
 	/* 640x480@60 is VIC 1; tell the monitor whether to show it as 4:3 or 16:9 */
-	m_Logger.Write("x16metal", LogNotice, "AVI InfoFrame aspect %s: %s", m_Settings.video_mode ? "16:9" : "4:3",
+	if (m_nBootMode == 0) m_Logger.Write("x16metal", LogNotice, "AVI InfoFrame aspect %s: %s", m_Settings.video_mode ? "16:9" : "4:3",
 	               HdmiAspectApply(m_Settings.video_mode) ? "set" : "not available");
 
 	if (!LoadRom()) {
@@ -402,7 +414,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 #endif
 	m_pInput = new CX16Input(&m_USB, &m_Settings);
 	m_pMenu = new CX16Menu(d, m_pInput, &m_Settings, CFG_FILE);
-	m_pMenu->Info.version = X16METAL_VERSION;
+	m_pMenu->Info.boot_mode = m_nBootMode;
 	HostTimeZone(m_Settings.tz, m_Settings.dst);
 
 #ifndef X16_QEMU                                         /* QEMU emulates neither PWM nor HDMI sound */
@@ -434,10 +446,15 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	m_Logger.Write("x16metal", LogNotice, "ARM clock %u-%u MHz, now %u MHz, SoC at %u C",
 	               m_Governor.min, m_Governor.max, m_nMHz, m_nTemp);
 	snprintf(m_LogText, sizeof m_LogText,
-	         "# x16metal " X16METAL_VERSION ", Pi %u, clock %u-%u MHz, limit %u C\n"
+	         "# X16MetalCircle " X16METAL_VERSION ", Pi %u, clock %u-%u MHz, limit %u C\n"
 	         "seconds;temp C;MHz;machine %%;render0 %%;render1 %%;late frames;frames drawn;state;clock mode;throttled;repeated frames;frame us;sound gaps;sound skips\n",
 	         (unsigned) RASPPI, m_Governor.min, m_Governor.max, m_Settings.therm_limit);
 
+	if (FILE *f = fopen(HDMI_MARK, "rb")) {
+		int old = 0;
+		if (fscanf(f, "%d", &old) == 1) m_pMenu->ConfirmDisplay(old);
+		fclose(f);
+	}
 	unsigned tickPoll = CTimer::Get()->GetTicks(), tickAspect = tickPoll;
 	m_nTickLoad = m_nTickTherm = m_nTickLog = tickPoll;
 	for (;;) {
@@ -459,7 +476,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		tickPoll = now;
 		if (now - tickAspect >= 100) {                       /* once a second: keep the aspect bits in the InfoFrame */
 			tickAspect = now;
-			HdmiAspectApply(m_Settings.video_mode);
+			if (m_nBootMode == 0) HdmiAspectApply(m_Settings.video_mode);
 			Housekeeping();
 		}
 		d->SyncPoll();
@@ -481,6 +498,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 			else if (a == WebEject) m_pMenu->Eject();
 			else if (a == WebReset) machine_request_reset();
 		}
+		m_pMenu->Info.version = L(X16METAL_VERSION_ES, X16METAL_VERSION);
 		if (m_pMenu->Step()) {
 			machine_save_cart();
 			if (plat_card_lent()) {               /* take the card back first */
@@ -491,6 +509,23 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 				}
 			}
 			machine_flush_disk();
+			if (m_pMenu->PowerOff()) {
+				d->ShowMenu(TRUE);
+				d->Clear(0xFF101830);
+				d->Text(24, 200, L("Ya puedes desenchufar la Raspberry", "You can unplug the Raspberry now"), 0xFFFFD040, 0xFF101830, 2);
+				d->Text(24, 250, L("Todo está guardado. Para encenderla otra vez, desenchúfala y vuelve a enchufarla.",
+				                   "Everything is saved. To start it again, unplug it and plug it in."), 0xFFE0E0E0, 0xFF101830);
+				d->Present();
+				f_mount(0, "SD:", 0);
+				return ShutdownHalt;
+			}
+			/* another HDMI mode: the next start asks whether it can be seen */
+			if (m_Settings.hdmi_mode != m_nBootMode && !m_pMenu->DisplayReverted()) {
+				if (FILE *f = fopen(HDMI_MARK, "wb")) {
+					fprintf(f, "%d\n", m_nBootMode);
+					fclose(f);
+				}
+			}
 			SettingsApplyBootConfig(&m_Settings);
 			return ShutdownReboot;
 		}

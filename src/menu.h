@@ -13,6 +13,7 @@ struct TMenuInfo {
 	bool     hot;
 	unsigned load[3];         /* %: machine core, renderers */
 	unsigned refresh_us;
+	int      boot_mode;       /* HDMI mode the Pi started with */
 };
 
 class CX16Menu
@@ -29,15 +30,32 @@ public:
 	void Eject(void);
 	TMenuInfo Info;
 
-private:
+	/* after a change of the HDMI mode: 15 seconds to press a key, or the old one comes back */
+	void ConfirmDisplay(int nOldMode);
+	bool DisplayReverted(void) const { return m_bReverted; }
+	bool PowerOff(void) const { return m_bPowerOff; }       /* (when Step() returns TRUE) */
+
+	/* the settings, for the web page: pages, their options and the values of each */
+	struct TOption { int id; char label[60]; bool reboot, off; int current, count; };
+	static const char *PageTitle(int page);
+	int  PageOptions(int page, TOption *pList, int max);     /* PgDisks... */
+	bool OptionName(int id, int i, char *name, size_t size);
+	/* "id=index&id=index...", as if changed in the menu, and saved */
+	void ApplyOptions(const char *list);
+	bool NeedsReset(void) const { return m_bNeedReset; }
+	bool NeedsReboot(void) const { return m_bNeedReboot; }
+	void ResetDone(void) { m_bNeedReset = false; }
+
 	enum TPage { PgHome, PgDisks, PgMachine, PgPicture, PgPads, PgNet, PgCards, PgSystem, PgCount };
-	enum TScreen { ScrPage, ScrBrowse, ScrText, ScrPadTest, ScrPadMap, ScrDate, ScrWiFi, ScrAbout };
+
+private:
+	enum TScreen { ScrPage, ScrBrowse, ScrText, ScrPadTest, ScrPadMap, ScrDate, ScrWiFi, ScrAbout, ScrConfirm };
 	enum TBrowse { BrowseImage, BrowsePrg, BrowseCart, BrowseSF2 };
-	enum TKind { KInfo, KAction, KValue };
+	enum TKind { KInfo, KAction, KValue, KOff, KSep };      /* KOff: of no use now, in grey */
 	struct TRow { int id; TKind kind; char label[60]; char value[80]; const char *help; };
 	struct TEntry { char name[128]; bool dir, special; unsigned long long size; };
 	struct TWiFiRow { char ssid[33]; int rssi; bool open, saved, seen, other; };
-	enum { MAX_ROWS = 16, ROWS = 18, MAX_ENTRIES = 1024, MAX_WIFI = 24 };
+	enum { MAX_ROWS = 20, ROWS = 18, MAX_ENTRIES = 1024, MAX_WIFI = 24 };
 
 	/* building a page */
 	void BuildPage(void);
@@ -45,7 +63,13 @@ private:
 	void Action(int id, const char *label, const char *help, const char *fmt = 0, ...) __attribute__((format(printf, 5, 6)));
 	void Value(int id, const char *label, const char *help, const char *fmt, ...) __attribute__((format(printf, 5, 6)));
 	void AddRow(int id, TKind kind, const char *label, const char *help, const char *fmt, va_list ap);
+	void Off(int id, const char *label, const char *value);
+	bool Selectable(int i) const { return i >= 0 && i < m_nRows && (m_Rows[i].kind == KAction || m_Rows[i].kind == KValue); }
+	int  FirstRow(void) const { int i = 0; while (i < m_nRows && !Selectable(i)) i++; return i; }
 	void Change(int id, int dir);     /* left / right / enter on a value */
+	int  OptionCount(int id) const;
+	int  OptionGet(int id) const;     /* index of the present value, -1 = another one */
+	void OptionSet(int id, int i);
 	void Activate(int id);            /* enter on an action             */
 	void Save(void);
 	void Cards(void);                 /* the expansion cards, as set */
@@ -55,7 +79,7 @@ private:
 	void NavList(TNavKey k, int count);
 
 	void Draw(void);
-	void DrawFrame(const char *title);
+	void DrawFrame(const char *title = 0);        /* without one: date and time */
 	void DrawRow(int r, bool sel, const char *label, const char *value, u32 colour, int valueX = 296);
 	void Footer(const char *keys, const char *help);
 	void DrawPage(void);
@@ -66,6 +90,7 @@ private:
 	void DrawDate(void);
 	void DrawWiFi(void);
 	void DrawAbout(void);
+	void DrawConfirm(void);
 	void Status(const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 	void StartBrowse(TBrowse what);
@@ -93,6 +118,10 @@ private:
 	bool m_bNeedReboot;           /* a change waits for the Pi's restart */
 	TScreen m_Screen;
 	int m_Page;
+	bool m_bTabs;                 /* the cursor is on the names of the pages */
+	bool m_bPowerOff, m_bReverted;
+	int m_nOldMode, m_nConfirmLeft;
+	unsigned m_nConfirmStart;
 	int m_nSel, m_nTop;
 	int m_PageSel[PgCount];
 	unsigned m_nLastTick;

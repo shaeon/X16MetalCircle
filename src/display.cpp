@@ -13,14 +13,15 @@
 #include "framesync.h"
 #include "platform.h"
 #include <circle/synchronize.h>
+#include <circle/bcmpropertytags.h>
 #include <circle/logger.h>
 #include <circle/util.h>
 
 CX16Display *CX16Display::s_pThis = 0;
 
-CX16Display::CX16Display(unsigned nRenderers)
+CX16Display::CX16Display(unsigned nRenderers, boolean bIntScale)
 :	m_nRenderers(nRenderers),
-	m_nFbW(W), m_nFbH(H),
+	m_nFbW(W), m_nFbH(H), m_nX(0), m_nY(0), m_bIntScale(bIntScale),
 	m_pFB(0), m_pBase(0), m_nPitch(0),
 	m_nComplete(0), m_nShown(0), m_bMenu(FALSE), m_pMenu(0),
 	m_nSlot(0), m_nLastNew(0), m_nRepeated(0), m_nSyncChecks(0), m_nSyncBad(0), m_nNextCheck(0)
@@ -33,6 +34,24 @@ CX16Display::CX16Display(unsigned nRenderers)
 
 boolean CX16Display::Initialize(void)
 {
+	if (m_bIntScale) {
+		/* the firmware enlarges the frame buffer to the display: make it the display's size
+		 * divided by a whole number */
+		CBcmPropertyTags Tags;
+		TPropertyTagDisplayDimensions Dim;
+		if (Tags.GetTag(PROPTAG_GET_DISPLAY_DIMENSIONS, &Dim, sizeof Dim)) {
+			int k = (int) Dim.nWidth / W < (int) Dim.nHeight / H ? (int) Dim.nWidth / W : (int) Dim.nHeight / H;
+			while (k > 1 && (Dim.nWidth % k || Dim.nHeight % k)) k--;
+			if (k >= 1) {
+				m_nFbW = (int) Dim.nWidth / k;
+				m_nFbH = (int) Dim.nHeight / k;
+				m_nX = (m_nFbW - W) / 2 & ~3;           /* (rows are written 8 bytes at a time) */
+				m_nY = (m_nFbH - H) / 2;
+			}
+			CLogger::Get()->Write("display", LogNotice, "%ux%u, scale %d: frame buffer %dx%d",
+			                      Dim.nWidth, Dim.nHeight, k, m_nFbW, m_nFbH);
+		}
+	}
 	m_pFB = new CBcmFrameBuffer(m_nFbW, m_nFbH, 16, m_nFbW, m_nFbH * (PAGES + 1));
 	if (!m_pFB->Initialize()) {
 		return FALSE;
@@ -49,7 +68,7 @@ boolean CX16Display::Initialize(void)
 
 volatile u16 *CX16Display::Row(unsigned page, int y) const
 {
-	return (volatile u16 *) (m_pBase + ((size_t) page * m_nFbH + y) * m_nPitch);
+	return (volatile u16 *) (m_pBase + ((size_t) page * m_nFbH + m_nY + y) * m_nPitch) + m_nX;
 }
 
 u8 *CX16Display::AcquirePage(unsigned seq, unsigned *pitch)
@@ -226,19 +245,19 @@ static unsigned char next_char(const char *&s)
 void CX16Display::Clear(u32 color)
 {
 	const u16 c = To565(color);
-	for (int j = 0; j < m_nFbH; j++) {
+	for (int j = 0; j < H; j++) {
 		u16 *row = m_pMenu + W * j;
-		for (int i = 0; i < m_nFbW; i++) row[i] = c;
+		for (int i = 0; i < W; i++) row[i] = c;
 	}
 }
 
 void CX16Display::FillRect(int x, int y, int w, int h, u32 color)
 {
 	const u16 c = To565(color);
-	for (int j = y; j < y + h && j < m_nFbH; j++) {
+	for (int j = y; j < y + h && j < H; j++) {
 		if (j < 0) continue;
 		u16 *row = m_pMenu + W * j;
-		for (int i = x; i < x + w && i < m_nFbW; i++) {
+		for (int i = x; i < x + w && i < W; i++) {
 			if (i >= 0) row[i] = c;
 		}
 	}
@@ -247,7 +266,7 @@ void CX16Display::FillRect(int x, int y, int w, int h, u32 color)
 void CX16Display::Text(int x, int y, const char *s, u32 fg, u32 bg, int scale)
 {
 	const u16 f = To565(fg), b = To565(bg);
-	unsigned cw = m_Font.GetCharWidth(), ch = m_Font.GetCharHeight();
+	unsigned cw = m_Font.GetCharWidth(), ch = 16;      /* (the font's cell has two more lines, for underlining) */
 	for (; *s; x += (int) cw * scale) {
 		const char c = (char) next_char(s);
 		for (unsigned cy = 0; cy < ch; cy++) {
@@ -256,11 +275,11 @@ void CX16Display::Text(int x, int y, const char *s, u32 fg, u32 bg, int scale)
 				u16 col = m_Font.GetPixel(cx, line) ? f : b;
 				for (int sy = 0; sy < scale; sy++) {
 					int py = y + (int) cy * scale + sy;
-					if (py < 0 || py >= m_nFbH) continue;
+					if (py < 0 || py >= H) continue;
 					u16 *row = m_pMenu + W * py;
 					for (int sx = 0; sx < scale; sx++) {
 						int px = x + (int) cx * scale + sx;
-						if (px >= 0 && px < m_nFbW) row[px] = col;
+						if (px >= 0 && px < W) row[px] = col;
 					}
 				}
 			}

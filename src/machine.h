@@ -85,6 +85,7 @@ uint16_t machine_pc(void);
 /* work of the machine core since the last call: busy time, frames and late frames */
 void machine_take_work(uint32_t *us, uint32_t *frames, uint32_t *late);
 bool machine_is_late(void);
+bool machine_at_prompt(void);          /* BASIC waits for the next line, in silence */
 /* time that renderer core 0/1 spent waiting since the last call (us) */
 uint32_t render_core_take_idle(unsigned index);
 extern volatile unsigned g_scanlines;    /* read by the renderers */

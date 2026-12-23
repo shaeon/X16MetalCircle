@@ -15,6 +15,14 @@ void governor_init(governor_t *g, unsigned min_mhz, unsigned max_mhz)
 	g->quiet = 0;
 }
 
+void governor_relax(governor_t *g)
+{
+	if (g->quiet < GOV_QUIET - GOV_SHORT) {
+		g->quiet = GOV_QUIET - GOV_SHORT;
+		g->peak = 0;
+	}
+}
+
 /* lowest step that is at least 'mhz' */
 static unsigned round_up(const governor_t *g, unsigned mhz)
 {

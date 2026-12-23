@@ -674,8 +674,12 @@ static bool warp_allowed(void)
 	return g_prompt_irq && irq_vector() == g_prompt_irq && audio_is_quiet();
 }
 
+static volatile bool g_at_prompt;
+bool machine_at_prompt(void) { return g_at_prompt; }
+
 static void update_warp(void)
 {
+	g_at_prompt = warp_allowed();
 	bool auto_w = g_fast_load && activity_led && warp_allowed();
 	bool want = g_user_warp || auto_w;
 	g_auto_warp = auto_w;

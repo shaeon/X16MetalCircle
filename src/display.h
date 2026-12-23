@@ -11,7 +11,8 @@ class CX16Display
 public:
 	enum { W = 640, H = 480, PAGES = 4, MENU_PAGE = 4 };
 
-	explicit CX16Display(unsigned nRenderers);
+	/* nIntScale: the largest whole scale factor that fits, the rest of the screen black */
+	CX16Display(unsigned nRenderers, boolean bIntScale);
 	boolean Initialize(void);
 	static CX16Display *Get(void) { return s_pThis; }
 
@@ -34,7 +35,6 @@ public:
 	void FillRect(int x, int y, int w, int h, u32 color);
 	void Text(int x, int y, const char *s, u32 fg, u32 bg, int scale = 1);
 	int  TextWidth(const char *s, int scale = 1) const;
-	int  CharH(int scale = 1) const { return (int) m_Font.GetCharHeight() * scale; }
 	void Present(void);                  /* show what was drawn (all of it at once: no flicker) */
 
 private:
@@ -45,7 +45,9 @@ private:
 	static u16 To565(u32 c) { return (u16) (((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F)); }
 
 	unsigned m_nRenderers;
-	int m_nFbW, m_nFbH;           /* frame buffer size: always 640x480 */
+	int m_nFbW, m_nFbH;           /* frame buffer size: 640x480, or more with a black frame */
+	int m_nX, m_nY;               /* where the picture is in it */
+	boolean m_bIntScale;
 	CBcmFrameBuffer *m_pFB;
 	CCharGenerator m_Font;
 	u8 *m_pBase;

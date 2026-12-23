@@ -7,17 +7,11 @@ kernel_address=0x80000
 disable_splash=1
 boot_delay=0
 
-# The emulator picks the ARM clock itself, as low as the program allows (Settings -> ARM clock,
-# Temperature limit). Do not set force_turbo=1 or initial_turbo: they would keep it at the maximum.
+# The emulator picks the ARM clock itself, as low as the program allows (System page of the menu). Do not set force_turbo=1 or initial_turbo: they would keep it at the maximum.
 initial_turbo=0
 
 # The rest of the RAM is for the disk cache. (Not 16: the firmware would want its cut-down files.)
 gpu_mem=64
-
-# Video: 640x480 @ 60 Hz (CEA group 1, mode 1 = VIC 1). The 4:3 / 16:9 choice is an aspect flag the
-# emulator puts into the HDMI AVI InfoFrame at run time (Settings -> Video); it needs no reboot.
-hdmi_group=1
-hdmi_mode=1
 
 # Real HDMI signal (needed for HDMI audio; harmless for the 3.5 mm jack)
 hdmi_drive=2
@@ -25,6 +19,12 @@ hdmi_force_edid_audio=1
 #hdmi_force_hotplug=1
 
 disable_overscan=1
+
+# The emulator writes these three (Picture page of the menu): the HDMI mode, 640x480 @ 60 Hz as
+# shipped, and how the GPU enlarges the picture in the others (8 = sharp, 6 = soft, 3 = very soft).
+scaling_kernel=8
+hdmi_group=1
+hdmi_mode=1
 
 [pi3]
 kernel=kernel8.img

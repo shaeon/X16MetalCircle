@@ -5,6 +5,8 @@
  */
 #include "settings.h"
 #include "platform.h"
+#include "configtxt.h"
+#include <fatfs/ff.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -36,14 +38,16 @@ static const TKey KEYS[] = {
 	NUM(fast_load, 0, 1, 1), NUM(run_prg, 0, 1, 1), NUM(cache_mb, 8, 600, 256),
 	NUM(ram_banks, 1, 256, 64), NUM(keymap, 0, 27, 0), NUM(cpu816, 0, 1, 0),
 	NUM(midline, 0, 1, 0), NUM(ym_irq, 0, 1, 0),
-	NUM(video_mode, 0, 1, 0), NUM(sync_video, 0, 1, 1), NUM(scanlines, 0, 2, 0),
+	NUM(video_mode, 0, 1, 0), NUM(hdmi_mode, 0, HDMI_MODES - 1, 0), NUM(sharp, 0, 2, 0), NUM(int_scale, 0, 1, 0),
+	NUM(sync_video, 0, 1, 1), NUM(scanlines, 0, 2, 0),
 	NUM(hdmi_audio, 0, 1, 0), NUM(volume, 0, 100, 100),
 	PORT(1), PORT(2), PORT(3), PORT(4),
-	NUM(net_mode, 0, 3, 1), STR(hostname, "x16metal"), NUM(time_net, 0, 1, 1), NUM(tz, -720, 840, 60),
+	NUM(net_mode, 0, 3, 1), STR(hostname, "x16metalcircle"), NUM(time_net, 0, 1, 1), NUM(tz, -720, 840, 60),
 	NUM(dst, 0, 3, 1), STR(ntp, "pool.ntp.org"), NUM(web, 0, 2, 1), STR(web_password, ""),
+	NUM(web_protect, 0, 1, 1), NUM(web_config, 0, 1, 1), NUM(web_edit, 0, 1, 1), NUM(web_log, 0, 1, 0), NUM(tcp_win, 10, 44, 10),
 	NUM(midi_addr, 0, 0x9ff0, 0x9f60), NUM(midi_out, 0, 2, 0), NUM(midi_volume, 0, 100, 70), STR(sf2, "SD:/x16/gm.sf2"),
 	NUM(ser_addr, 0, 0x9ff0, 0x9fe0),
-	NUM(therm_limit, 0, 84, 75), NUM(clock_mode, 0, 2, 0), NUM(therm_log, 0, 1, 1),
+	NUM(therm_limit, 0, 84, 75), NUM(clock_mode, 0, 2, 0), NUM(therm_log, 0, 1, 0),
 };
 #define NKEYS (sizeof KEYS / sizeof KEYS[0])
 
@@ -112,6 +116,7 @@ void SettingsLoad(TSettings *s, const char *path)
 		line = next;
 	}
 	if (s->therm_limit && s->therm_limit < 50) s->therm_limit = 75;
+	if (!strcmp(s->hostname, "x16metal")) strcpy(s->hostname, "x16metalcircle");      /* the old name as shipped */
 	s->midi_addr &= 0xfff0;
 	s->ser_addr &= 0xfff0;
 }
@@ -143,82 +148,55 @@ bool SettingsSave(const TSettings *cs, const char *path)
 }
 
 /* ---- boot config (config.txt on the SD card root) ----------------------- */
-static bool starts_with(const char *line, const char *key)
-{
-	return strncmp(line, key, strlen(key)) == 0;
-}
+
+const THdmiMode g_hdmi_modes[HDMI_MODES] = {
+	{ "1", "640x480", "640x480" }, { "4", "720p", "720p" }, { "16", "1080p", "1080p" },
+	{ "dmt9", "800x600", "800x600" }, { "dmt16", "1024x768", "1024x768" }, { "dmt35", "1280x1024", "1280x1024" },
+	{ "auto", "automático (el de la pantalla)", "automatic (the display's)" },
+};
+
+static char s_Config[3][CONFIG_TXT_HDMI_MAX + 512];
 
 bool SettingsApplyBootConfig(const TSettings *s)
 {
 	const char *path = "SD:/config.txt";
-	static char in[8192], out[8704];
+	char *in = s_Config[0], *a = s_Config[1], *b = s_Config[2];
 	size_t n = 0;
 	FILE *f = fopen(path, "rb");
 	if (f) {
-		n = fread(in, 1, sizeof in - 1, f);
+		n = fread(in, 1, CONFIG_TXT_HDMI_MAX - 256, f);
 		fclose(f);
 	}
 	in[n] = 0;
-
-	/* already correct? (must be idempotent, or the boot-time check would reboot forever) */
-	{
-		char want_mode[16];
-		snprintf(want_mode, sizeof want_mode, "hdmi_mode=1");        /* 640x480@60 = CEA VIC 1 */
-		int groups_ok = 0, modes_ok = 0, bad = 0, drive = 0, edid = 0;
-		for (char *p = in; *p;) {
-			char *e = strchr(p, '\n');
-			size_t len = e ? (size_t) (e - p) + 1 : strlen(p);
-			size_t tl = len;
-			while (tl && (p[tl - 1] == '\n' || p[tl - 1] == '\r' || p[tl - 1] == ' ')) tl--;
-			if (starts_with(p, "hdmi_group")) {
-				if (tl == strlen("hdmi_group=1") && !strncmp(p, "hdmi_group=1", tl)) groups_ok++; else bad++;
-			} else if (starts_with(p, "hdmi_mode")) {
-				if (tl == strlen(want_mode) && !strncmp(p, want_mode, tl)) modes_ok++; else bad++;
-			} else if (starts_with(p, "hdmi_drive=2")) {
-				drive = 1;
-			} else if (starts_with(p, "hdmi_force_edid_audio=1")) {
-				edid = 1;
-			}
-			p += len;
-		}
-		if (groups_ok == 1 && modes_ok == 1 && !bad && (!s->hdmi_audio || (drive && edid))) {
-			return false;
-		}
+	if (n == 0 || n >= CONFIG_TXT_HDMI_MAX - 256) {
+		return false;                        /* no file (or not one of ours): better leave it alone */
 	}
-
-	/* keep every line except the ones we manage */
-	size_t o = 0;
-	bool has_drive = false, has_edid = false;
-	for (char *p = in; *p;) {
-		char *e = strchr(p, '\n');
-		size_t len = e ? (size_t) (e - p) + 1 : strlen(p);
-		bool drop = starts_with(p, "hdmi_group") || starts_with(p, "hdmi_mode");
-		if (starts_with(p, "hdmi_drive")) has_drive = true;
-		if (starts_with(p, "hdmi_force_edid_audio")) has_edid = true;
-		if (!drop && o + len < sizeof out - 160) {
-			memcpy(out + o, p, len);
-			o += len;
-		}
-		p += len;
+	static const char *const KERNEL[3] = { "8", "6", "3" };
+	bool ok = ConfigTxtSetHDMI(in, g_hdmi_modes[s->hdmi_mode].value, false, a, sizeof s_Config[0])
+	       && ConfigTxtSet(a, "scaling_kernel", KERNEL[s->sharp], b, sizeof s_Config[0]);
+	if (ok && s->hdmi_audio) {                   /* HDMI audio needs a real HDMI signal (not DVI) */
+		ok = ConfigTxtSet(b, "hdmi_drive", "2", a, sizeof s_Config[0])
+		  && ConfigTxtSet(a, "hdmi_force_edid_audio", "1", b, sizeof s_Config[0]);
 	}
-	if (o && out[o - 1] != '\n') out[o++] = '\n';
-	/* 640x480@60 = CEA group 1 mode 1 (VIC 1) */
-	o += (size_t) snprintf(out + o, sizeof out - o, "hdmi_group=1\nhdmi_mode=1\n");
-	if (s->hdmi_audio) {
-		/* HDMI audio needs a real HDMI signal (not DVI) */
-		if (!has_drive) o += (size_t) snprintf(out + o, sizeof out - o, "hdmi_drive=2\n");
-		if (!has_edid) o += (size_t) snprintf(out + o, sizeof out - o, "hdmi_force_edid_audio=1\n");
+	/* (must settle at once, or the check at the start would restart the Pi for ever) */
+	if (!ok || !strcmp(in, b)) {
+		return false;
 	}
-	f = fopen("SD:/config.bak", "wb");           /* one backup of the user's original */
+	f = fopen("SD:/config.bak", "wb");           /* the one before */
 	if (f) {
 		fwrite(in, 1, n, f);
 		fclose(f);
 	}
-	f = fopen(path, "wb");
+	size_t len = strlen(b);
+	f = fopen("SD:/config.tmp", "wb");
 	if (!f) {
 		return false;
 	}
-	fwrite(out, 1, o, f);
-	fclose(f);
-	return true;
+	ok = fwrite(b, 1, len, f) == len;
+	ok &= fclose(f) == 0;
+	if (!ok) {
+		return false;
+	}
+	f_unlink(path);
+	return f_rename("SD:/config.tmp", path) == FR_OK;
 }
