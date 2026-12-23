@@ -36,11 +36,11 @@ static const TKey KEYS[] = {
 	NUM(lang, 0, 1, 1),
 	STR(disk, ""), STR(prg_dir, "SD:/x16"), STR(img_dir, "SD:/x16"), STR(cart, ""),
 	NUM(fast_load, 0, 1, 1), NUM(run_prg, 0, 1, 1), NUM(cache_mb, 8, 600, 256),
-	NUM(ram_banks, 1, 256, 64), NUM(keymap, 0, 27, 0), NUM(cpu816, 0, 1, 0),
+	NUM(ram_banks, 1, 256, 64), NUM(keymap, 0, 27, 0), NUM(k400_fn, 0, 1, 0), NUM(cpu816, 0, 1, 0),
 	NUM(midline, 0, 1, 0), NUM(ym_irq, 0, 1, 0),
 	NUM(video_mode, 0, 1, 0), NUM(hdmi_mode, 0, HDMI_MODES - 1, 0), NUM(sharp, 0, 2, 0), NUM(int_scale, 0, 1, 0),
 	NUM(sync_video, 0, 1, 1), NUM(scanlines, 0, 2, 0),
-	NUM(hdmi_audio, 0, 1, 0), NUM(volume, 0, 100, 100),
+	NUM(hdmi_audio, 0, 1, 1), NUM(volume, 0, 100, 100),
 	PORT(1), PORT(2), PORT(3), PORT(4),
 	NUM(net_mode, 0, 3, 1), STR(hostname, "x16metalcircle"), NUM(time_net, 0, 1, 1), NUM(tz, -720, 840, 60),
 	NUM(dst, 0, 3, 1), STR(ntp, "pool.ntp.org"), NUM(web, 0, 2, 1), STR(web_password, ""),
@@ -140,11 +140,36 @@ bool SettingsSave(const TSettings *cs, const char *path)
 			                       m->btn[2], m->btn[3], m->btn[4], m->btn[5], m->btn[6], m->btn[7]);
 		}
 	}
-	if (n > CFG_SIZE) {
+	if (n >= CFG_SIZE) {
 		return false;
 	}
-	memset(text + n, '\n', CFG_SIZE - n);
+	/* always the same size, to be written at its place while the X16 has the card: the rest is
+	 * one line of spaces */
+	static const char PAD[] = "# (the spaces after this keep the file at 4 KB)";
+	memset(text + n, ' ', CFG_SIZE - n);
+	if (n + sizeof PAD < CFG_SIZE) memcpy(text + n, PAD, sizeof PAD - 1);
+	text[CFG_SIZE - 1] = '\n';
 	return plat_fsave(path, text, CFG_SIZE);
+}
+
+bool HdmiMarkRead(THdmiMark *m)
+{
+	FILE *f = fopen(HDMI_MARK, "rb");
+	if (!f) {
+		return false;
+	}
+	m->mode = m->tries = m->int_scale = 0;    /* (1.0 wrote only the first) */
+	if (fscanf(f, "%d %d %d", &m->mode, &m->tries, &m->int_scale) < 1 || m->mode < 0 || m->mode >= HDMI_MODES) m->mode = 0;
+	fclose(f);
+	return true;
+}
+
+void HdmiMarkWrite(const THdmiMark *m)
+{
+	if (FILE *f = fopen(HDMI_MARK, "wb")) {
+		fprintf(f, "%d %d %d\n", m->mode, m->tries, m->int_scale);
+		fclose(f);
+	}
 }
 
 /* ---- boot config (config.txt on the SD card root) ----------------------- */

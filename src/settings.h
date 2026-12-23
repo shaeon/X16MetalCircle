@@ -4,7 +4,7 @@
 
 #define DISK_CARD  "@card"        /* TSettings::disk: the Pi's own SD card */
 #define PADMAPS    8
-#define HDMI_MARK  "SD:/x16/hdmi.txt"     /* a new HDMI mode waits to be confirmed: the old one */
+#define HDMI_MARK  "SD:/x16/hdmi.txt"     /* a new HDMI mode waits to be confirmed: see THdmiMark */
 
 struct TPadMap {
 	unsigned      id;         /* USB vendor << 16 | product, 0 = free          */
@@ -24,6 +24,7 @@ struct TSettings {
 	/* machine */
 	int      ram_banks;       /* 64 (512 KB) ... 256 (2 MB)                    */
 	int      keymap;          /* KERNAL keymap number                          */
+	int      k400_fn;         /* Logitech K400 Plus: F1-F12 without Fn         */
 	int      cpu816;          /* 65C816 instead of 65C02                       */
 	int      midline;         /* raster effects in the middle of a line        */
 	int      ym_irq;          /* IRQ line of the YM2151                        */
@@ -76,5 +77,10 @@ extern const THdmiMode g_hdmi_modes[HDMI_MODES];
  * hdmi_drive=2 / hdmi_force_edid_audio=1; true if the file had to change (reboot needed) */
 bool SettingsApplyBootConfig(const TSettings *s);
 extern const char *const g_keymaps[28];
+
+/* what was there before a change of the HDMI mode or of the equal pixels, and how many starts tried it */
+struct THdmiMark { int mode, tries, int_scale; };
+bool HdmiMarkRead(THdmiMark *m);          /* false = nothing to confirm */
+void HdmiMarkWrite(const THdmiMark *m);
 
 #endif

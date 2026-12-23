@@ -31,6 +31,7 @@ CX16Input::CX16Input(CUSBHCIDevice *pUSB, TSettings *pSettings)
 	}
 	for (int i = 0; i < 6; i++) m_PrevKeys[i] = 0;
 	SetLayout(pSettings->keymap);
+	m_K400.Set(pSettings->k400_fn != 0);
 }
 
 /* Circle has seven layouts, chosen when a CKeyMap is made from the option in cmdline.txt */
@@ -110,10 +111,14 @@ void CX16Input::Poll(void)
 	CUSBKeyboardDevice *kb = (CUSBKeyboardDevice *) CDeviceNameService::Get()->GetDevice("ukbd", 1, FALSE);
 	if (kb != m_pKeyboard) {
 		m_pKeyboard = kb;
+		m_K400.Detach();
 		if (kb) {
+			kb->RegisterRemovedHandler(KeyboardRemoved);
 			kb->RegisterKeyStatusHandlerRaw(KeyHandler, FALSE);
+			m_K400.Attach(kb);
 		}
 	}
+	m_K400.Poll();
 	CMouseDevice *ms = (CMouseDevice *) CDeviceNameService::Get()->GetDevice("mouse", 1, FALSE);
 	if (ms != m_pMouse) {
 		m_pMouse = ms;
@@ -159,9 +164,16 @@ static TNavKey hid_to_nav(unsigned char k)
 	return NavNone;
 }
 
+void CX16Input::KeyboardRemoved(CDevice *, void *)
+{
+	s_pThis->m_K400.Detach();
+	s_pThis->m_pKeyboard = 0;                 /* (another one may get the same address) */
+}
+
 void CX16Input::KeyHandler(unsigned char mods, const unsigned char keys[6])
 {
 	CX16Input *t = s_pThis;
+	t->m_K400.KeyReport();
 	/* modifiers: bit n -> HID usage 0xE0 + n */
 	for (int b = 0; b < 8; b++) {
 		bool now = mods & (1 << b), was = t->m_PrevMods & (1 << b);

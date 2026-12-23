@@ -54,13 +54,13 @@ enum {                                    /* rows */
 	R_MIDI, R_MIDIOUT, R_SF2, R_MIDIVOL, R_SERIAL,
 	R_LANG, R_CLOCK, R_THERM, R_LOG, R_ABOUT, R_POWEROFF,
 	R_HDMI, R_SHARP, R_INTSCALE, R_PROTECT, R_WEBCONFIG, R_WEBEDIT, R_WEBLOG, R_TCPWIN,
-	R_UPDATE, R_UPDPKG, R_UPDBOOT
+	R_UPDATE, R_UPDPKG, R_UPDBOOT, R_K400
 };
 
 CX16Menu::CX16Menu(CX16Display *d, CX16Input *i, TSettings *s, const char *cfg)
 :	m_pDisplay(d), m_pInput(i), m_pSet(s), m_pCfg(cfg),
-	m_bOpen(FALSE), m_bDirty(FALSE), m_bReboot(FALSE), m_bNeedReset(false), m_bNeedReboot(false),
-	m_Screen(ScrPage), m_Page(PgHome), m_bTabs(false), m_bPowerOff(false), m_bReverted(false), m_nOldMode(0), m_nConfirmLeft(0), m_nConfirmStart(0), m_nSel(0), m_nTop(0), m_nLastTick(0), m_nRows(0),
+	m_bOpen(FALSE), m_bDirty(FALSE), m_bReboot(FALSE), m_bNeedReset(false), m_bNeedReboot(false), m_Boot(*s), m_Saved(*s), m_nLastNav(0), m_bMarked(false),
+	m_Screen(ScrPage), m_Page(PgHome), m_bTabs(true), m_bPowerOff(false), m_bReverted(false), m_nOldMode(0), m_nOldInt(0), m_nConfirmLeft(0), m_nConfirmStart(0), m_nSel(0), m_nTop(0), m_nLastTick(0), m_nRows(0),
 	m_Browse(BrowseImage), m_pEntries(0), m_nEntries(0), m_nTextMax(0), m_nTextFor(0), m_TextBack(ScrPage),
 	m_nPadSel(0), m_nPadStep(0), m_nPadHeld(0), m_UpdStep(UpdRun), m_nUpdList(0), m_nUpdDone(0), m_pWiFi(0), m_nWiFi(0)
 {
@@ -82,15 +82,14 @@ void CX16Menu::Open(void)
 	m_Status[0] = 0;
 	m_pInput->SetMenuMode(TRUE);
 	m_pDisplay->ShowMenu(TRUE);
-	m_Page = PgHome;
-	m_bTabs = false;
-	m_nSel = 0;
-	GoPage(PgHome);
+	m_nSel = m_PageSel[m_Page];               /* where it was closed; the first time, on the names of the pages */
+	GoPage(m_Page);
 }
 
 void CX16Menu::Close(void)
 {
 	Save();
+	if (m_Screen == ScrPage) m_PageSel[m_Page] = m_nSel;
 	m_bOpen = FALSE;
 	m_pInput->SetMenuMode(FALSE);
 	free(m_pEntries);
@@ -105,8 +104,55 @@ void CX16Menu::Close(void)
 	machine_request_pause(false);
 }
 
+#define LEN(a) ((int) (sizeof a / sizeof a[0]))
+
+/* the options that only count from the next start of the Pi */
+static const int REBOOT[] = { R_CACHE, R_HDMI, R_SHARP, R_INTSCALE, R_AUDIO, R_NETMODE, R_TIMENET, R_TCPWIN, R_WEB, R_MIDIOUT };
+
+bool CX16Menu::Pending(int id) const
+{
+	const TSettings *s = m_pSet, *b = &m_Boot;
+	switch (id) {
+	case R_CACHE: return s->cache_mb != b->cache_mb;
+	case R_HDMI: return s->hdmi_mode != b->hdmi_mode;
+	case R_SHARP: return s->hdmi_mode && s->sharp != b->sharp;
+	case R_INTSCALE: return s->hdmi_mode && s->int_scale != b->int_scale;
+	case R_AUDIO: return s->hdmi_audio != b->hdmi_audio;
+	case R_NETMODE: return s->net_mode != b->net_mode;
+	case R_TIMENET: return s->time_net != b->time_net;
+	case R_TCPWIN: return s->tcp_win != b->tcp_win;
+	case R_WEB: return !s->web != !b->web;
+	case R_MIDIOUT: return (s->midi_out == MIDI_TO_GPIO14) != (b->midi_out == MIDI_TO_GPIO14);
+	}
+	return false;
+}
+
+bool CX16Menu::NeedsReboot(void) const
+{
+	bool need = m_bNeedReboot;
+	for (int i = 0; i < LEN(REBOOT); i++) need |= Pending(REBOOT[i]);
+	return need;
+}
+
+/* Done with every save, not only on restarting from the menu: the Pi may also be switched off
+ * and on again. */
+void CX16Menu::MarkDisplay(void)
+{
+	if (m_bReverted || plat_card_lent() || m_Screen == ScrConfirm) return;
+	if (Pending(R_HDMI) || Pending(R_INTSCALE)) {
+		THdmiMark m = { m_Boot.hdmi_mode, 0, m_Boot.int_scale };
+		HdmiMarkWrite(&m);
+		m_bMarked = true;
+	} else if (m_bMarked) {                   /* changed back */
+		remove(HDMI_MARK);
+		m_bMarked = false;
+	}
+}
+
 void CX16Menu::Save(void)
 {
+	m_Saved = *m_pSet;
+	MarkDisplay();
 	if (!SettingsSave(m_pSet, m_pCfg)) {
 		Status("%s", L("No se han podido guardar los ajustes en la tarjeta", "The settings could not be saved on the card"));
 	}
@@ -168,6 +214,10 @@ static const char *base_name(const char *path)
 	return s ? s + 1 : path;
 }
 
+/* the same limits as in ZXMetalCircle */
+static const char *signal_name(int rssi) { return rssi > -60 ? L("buena", "good") : rssi >= -70 ? L("regular", "fair") : L("mala", "poor"); }
+static u32 signal_colour(int rssi) { return rssi > -60 ? C_OK : rssi >= -70 ? C_HI : C_WARN; }
+
 static const char *on_off(int v) { return v ? L("sí", "on") : L("no", "off"); }
 
 void CX16Menu::BuildPage(void)
@@ -184,7 +234,7 @@ void CX16Menu::BuildPage(void)
 		Action(R_RESET, L("Reiniciar el X16", "Reset the X16"), L("Como el botón de reset.", "Like the reset button."));
 		Action(R_REBOOT, L("Reiniciar la Raspberry", "Restart the Raspberry"),
 		       L("Guarda los ajustes y arranca todo de nuevo.", "Saves the settings and starts everything again."), "%s",
-		       m_bNeedReboot ? L("hace falta para aplicar cambios", "needed to apply changes") : "");
+		       NeedsReboot() ? L("hace falta para aplicar cambios", "needed to apply changes") : "");
 		if (CUpdate::Get()->GetFound()[0]) {
 			Action(R_UPDATE, L("Actualizar...", "Update..."), L("Baja la versión nueva de GitHub y la instala.", "Downloads the new version from GitHub and installs it."), L("a la %s", "to %s"), CUpdate::Get()->GetFound());
 		}
@@ -222,6 +272,8 @@ void CX16Menu::BuildPage(void)
 		Value(R_RAM, L("RAM por bancos", "Banked RAM"), L("512 KB de fábrica, 2 MB como mucho. El X16 se reinicia.", "512 KB as shipped, 2 MB at most. The X16 resets."), "%d KB", s->ram_banks * 8);
 		Value(R_CPU, L("Procesador", "Processor"), L("Los X16 nuevos llevan el 65C816; casi todo se hizo para el 65C02.", "Newer X16s have the 65C816; almost everything was made for the 65C02."), "%s", s->cpu816 ? "65C816" : "65C02");
 		Value(R_KEYMAP, L("Teclado", "Keyboard"), L("Idioma del teclado en el X16, como con F9.", "Keyboard layout in the X16, as with F9."), "%s", g_keymaps[s->keymap]);
+		OptionName(R_K400, s->k400_fn, buf, sizeof buf);
+		Value(R_K400, L("Teclas F del Logitech K400 Plus", "F keys of the Logitech K400 Plus"), L("Sin Fn, F12 abre el menú directamente. Solo para ese teclado.", "Without Fn, F12 opens the menu directly. Only for that keyboard."), "%s", buf);
 		Value(R_MIDLINE, L("Efectos a mitad de línea", "Effects in mid-line"), L("Para demos que cambian colores dentro de una línea. Gasta más.", "For demos that change colours inside a line. Costs more."), "%s", on_off(s->midline));
 		Value(R_YMIRQ, L("Interrupción del YM2151", "YM2151 interrupt"), L("Pocos programas la usan. Gasta más.", "Few programs use it. Costs more."), "%s", on_off(s->ym_irq));
 		break;
@@ -290,6 +342,8 @@ void CX16Menu::BuildPage(void)
 		OptionName(R_TCPWIN, OptionGet(R_TCPWIN), buf, sizeof buf) || snprintf(buf, sizeof buf, "%d", s->tcp_win);
 		Value(R_TCPWIN, L("Ventana de TCP", "TCP window"), L("Una mayor puede acelerar las subidas por la web. Al reiniciar.", "A bigger one can make uploads to the web page faster. After restarting."), "%s", buf);
 		Info_(L("Estado", "State"), "%s", net ? net->GetStateText() : "");
+		int rssi = CNetworkManager::Get()->GetSignal();
+		if (rssi < 0) Info_(L("Señal", "Signal"), "%s (%d dBm)", signal_name(rssi), rssi);
 		break;
 	}
 
@@ -384,7 +438,6 @@ void CX16Menu::Cards(void)
 static const int CACHE[] = { 64, 128, 256, 512 }, RAMBANKS[] = { 64, 128, 256 }, THERM[] = { 0, 65, 70, 75, 80 };
 static const int SLOTS[] = { 0, 0x9f60, 0x9f70, 0x9f80, 0x9f90, 0x9fa0, 0x9fc0, 0x9fd0, 0x9fe0, 0x9ff0 };
 static const int TCPWIN[] = { 10, 20, 30, 44 };
-#define LEN(a) ((int) (sizeof a / sizeof a[0]))
 static int find(const int *a, int n, int v)
 {
 	for (int i = 0; i < n; i++) if (a[i] == v) return i;
@@ -420,6 +473,7 @@ int CX16Menu::OptionGet(int id) const
 	case R_RAM: return find(RAMBANKS, LEN(RAMBANKS), s->ram_banks);
 	case R_CPU: return s->cpu816;
 	case R_KEYMAP: return s->keymap;
+	case R_K400: return s->k400_fn;
 	case R_MIDLINE: return s->midline;
 	case R_YMIRQ: return s->ym_irq;
 	case R_HDMI: return s->hdmi_mode;
@@ -471,6 +525,7 @@ bool CX16Menu::OptionName(int id, int i, char *b, size_t n)
 		{ { "protegidos", "protected" }, { "sin proteger", "not protected" } },
 		{ { "español", "español" }, { "English", "English" } },
 		{ { "65C02", "65C02" }, { "65C816", "65C816" } },
+		{ { "con Fn (como viene)", "with Fn (as it comes)" }, { "sin Fn", "without Fn" } },
 	};
 	int t = -1;
 	switch (id) {
@@ -487,6 +542,7 @@ bool CX16Menu::OptionName(int id, int i, char *b, size_t n)
 	case R_PROTECT: t = 10; break;
 	case R_LANG: t = 11; break;
 	case R_CPU: t = 12; break;
+	case R_K400: t = 13; break;
 	}
 	if (t >= 0) { snprintf(b, n, "%s", NAMES[t][i][g_lang ? 1 : 0]); return true; }
 	switch (id) {
@@ -521,7 +577,7 @@ void CX16Menu::OptionSet(int id, int i)
 	switch (id) {
 	case R_FAST: s->fast_load = i; machine_set_fast_load(s->fast_load); break;
 	case R_RUN: s->run_prg = i; break;
-	case R_CACHE: s->cache_mb = CACHE[i]; m_bNeedReboot = true; break;
+	case R_CACHE: s->cache_mb = CACHE[i]; break;
 	case R_RAM: s->ram_banks = RAMBANKS[i]; machine_set_ram((unsigned) s->ram_banks); m_bNeedReset = true; break;
 	case R_CPU: s->cpu816 = i; machine_set_options(s->cpu816, s->midline, s->ym_irq); m_bNeedReset = true; break;
 	case R_KEYMAP:
@@ -530,11 +586,12 @@ void CX16Menu::OptionSet(int id, int i)
 		m_pInput->SetLayout(s->keymap);
 		m_bNeedReset = true;
 		break;
+	case R_K400: s->k400_fn = i; m_pInput->SetK400(i != 0); break;
 	case R_MIDLINE: s->midline = i; machine_set_options(s->cpu816, s->midline, s->ym_irq); break;
 	case R_YMIRQ: s->ym_irq = i; machine_set_options(s->cpu816, s->midline, s->ym_irq); break;
-	case R_HDMI: s->hdmi_mode = i; m_bNeedReboot = true; break;
-	case R_SHARP: s->sharp = i; m_bNeedReboot = true; break;
-	case R_INTSCALE: s->int_scale = i; m_bNeedReboot = true; break;
+	case R_HDMI: s->hdmi_mode = i; break;
+	case R_SHARP: s->sharp = i; break;
+	case R_INTSCALE: s->int_scale = i; break;
 	case R_ASPECT:                            /* same 640x480 picture; only the InfoFrame flag changes, no reboot */
 		s->video_mode = i;
 		if (Info.boot_mode == 0 && !HdmiAspectApply((unsigned) s->video_mode)) {
@@ -546,7 +603,7 @@ void CX16Menu::OptionSet(int id, int i)
 		s->sync_video = !i;
 		if (s->sync_video) m_pDisplay->SyncToDisplay(); else m_pDisplay->SyncOff();
 		break;
-	case R_AUDIO: s->hdmi_audio = i; m_bNeedReboot = true; break;
+	case R_AUDIO: s->hdmi_audio = i; break;
 	case R_VOLUME: s->volume = i * 5; audio_set_volume((unsigned) s->volume); break;
 	case R_PORT1: case R_PORT2: case R_PORT3: case R_PORT4: {
 		int p = id - R_PORT1, old = s->pad_port[p];
@@ -560,15 +617,15 @@ void CX16Menu::OptionSet(int id, int i)
 		}
 		break;
 	}
-	case R_NETMODE: s->net_mode = i; m_bNeedReboot = true; break;
-	case R_WEB: if (!s->web || !i) m_bNeedReboot = true; s->web = i; break;
+	case R_NETMODE: s->net_mode = i; break;
+	case R_WEB: s->web = i; break;
 	case R_PROTECT: s->web_protect = !i; break;
 	case R_WEBCONFIG: s->web_config = i; break;
 	case R_WEBEDIT: s->web_edit = i; break;
 	case R_WEBLOG: s->web_log = i; break;
 	case R_UPDBOOT: s->upd_boot = i; break;
-	case R_TCPWIN: s->tcp_win = TCPWIN[i]; m_bNeedReboot = true; break;
-	case R_TIMENET: s->time_net = i; m_bNeedReboot = true; break;
+	case R_TCPWIN: s->tcp_win = TCPWIN[i]; break;
+	case R_TIMENET: s->time_net = i; break;
 	case R_TZ: s->tz = (i - 24) * 30; HostTimeZone(s->tz, s->dst); break;
 	case R_DST: s->dst = i; HostTimeZone(s->tz, s->dst); break;
 	case R_MIDI:
@@ -579,7 +636,6 @@ void CX16Menu::OptionSet(int id, int i)
 		break;
 	case R_SERIAL: if (i && SLOTS[i] == s->midi_addr) return; s->ser_addr = SLOTS[i]; Cards(); break;
 	case R_MIDIOUT:
-		if (s->midi_out == MIDI_TO_GPIO14 || i == MIDI_TO_GPIO14) m_bNeedReboot = true;
 		s->midi_out = i;
 		Cards();
 		break;
@@ -618,7 +674,6 @@ const char *CX16Menu::PageTitle(int i)
 
 int CX16Menu::PageOptions(int page, TOption *o, int max)
 {
-	static const int REBOOT[] = { R_CACHE, R_HDMI, R_SHARP, R_INTSCALE, R_AUDIO, R_NETMODE, R_TIMENET, R_TCPWIN };
 	int oldPage = m_Page, n = 0;
 	m_Page = page;                            /* the rows of that page, as the menu would show them */
 	BuildPage();
@@ -666,7 +721,7 @@ void CX16Menu::Activate(int id)
 {
 	m_PageSel[m_Page] = m_nSel;
 	switch (id) {
-	case R_RESUME: Close(); break;
+	case R_RESUME: m_bTabs = true; Close(); break;    /* (the next time, on the names of the pages) */
 	case R_DISK: StartBrowse(BrowseImage); break;
 	case R_PRG: StartBrowse(BrowsePrg); break;
 	case R_CART: StartBrowse(BrowseCart); break;
@@ -1103,9 +1158,11 @@ void CX16Menu::DrawWiFi(void)
 			DrawRow(r, m_nTop + r == m_nSel, L("Otra (oculta)...", "Another one (hidden)..."), "", C_HI);
 			continue;
 		}
-		if (w->seen) snprintf(v, sizeof v, "%4d dBm  %s%s", w->rssi, w->open ? L("abierta  ", "open  ") : "", w->saved ? L("guardada", "saved") : "");
+		if (w->seen) snprintf(v, sizeof v, "        %4d dBm  %s%s", w->rssi, w->open ? L("abierta  ", "open  ") : "", w->saved ? L("guardada", "saved") : "");
 		else snprintf(v, sizeof v, "%s", w->saved ? L("guardada, no se ve", "saved, out of sight") : "");
-		DrawRow(r, m_nTop + r == m_nSel, w->ssid, v, C_FG, 320);
+		bool sel = m_nTop + r == m_nSel;
+		DrawRow(r, sel, w->ssid, v, C_FG, 320);
+		if (w->seen) m_pDisplay->Text(320, 69 + r * 19, signal_name(w->rssi), signal_colour(w->rssi), sel ? C_SEL : C_BG);
 	}
 	Footer(L("Enter: conectar   Supr: olvidarla   Esc: volver", "Enter: connect   Del: forget it   Esc: back"),
 	       L("Cuanto más cerca de 0, más señal. Solo redes de 2,4 GHz.", "The closer to 0, the stronger. Only 2.4 GHz networks."));
@@ -1202,9 +1259,7 @@ void CX16Menu::NavPage(TNavKey k)
 	case NavLeft: case NavRight:
 		if (r->kind == KValue) {
 			Change(r->id, k == NavLeft ? -1 : 1);
-		} else {
-			GoPage(m_Page + (k == NavLeft ? -1 : 1));
-		}
+		}                                 /* (another page: from their names, or with Tab) */
 		break;
 	case NavPrevTab: case NavPageUp: GoPage(m_Page - 1); break;
 	case NavNextTab: case NavPageDown: GoPage(m_Page + 1); break;
@@ -1223,6 +1278,7 @@ boolean CX16Menu::Step(void)
 	if (!m_bOpen) {
 		return FALSE;
 	}
+	if (m_pInput->NavWaiting()) m_nLastNav = CTimer::Get()->GetTicks();
 	if (m_Screen == ScrText) {
 		StepText();
 	} else if (m_Screen == ScrPadMap) {
@@ -1267,6 +1323,7 @@ boolean CX16Menu::Step(void)
 				NavList(k, m_nWiFi);
 			}
 		} else if (m_Screen == ScrConfirm) {      /* any key: the picture is seen */
+			Save();                                     /* (with the way that worked) */
 			remove(HDMI_MARK);
 			m_Screen = ScrPage;
 			Close();
@@ -1307,15 +1364,18 @@ boolean CX16Menu::Step(void)
 			m_nConfirmLeft = left;
 			m_bDirty = TRUE;
 			if (left <= 0) {                      /* nobody answers: the mode of before */
+				m_bReverted = true;
 				m_pSet->hdmi_mode = m_nOldMode;
+				m_pSet->int_scale = m_nOldInt;
 				Save();
 				remove(HDMI_MARK);
-				m_bReverted = true;
 				m_bReboot = TRUE;
 			}
 		}
 	}
 	if (m_Screen == ScrUpdate) StepUpdate();
+	/* what was changed goes to the card a second after the last key: no need to close the menu */
+	if (m_Screen != ScrConfirm && m_Screen != ScrUpdate && now - m_nLastNav >= 100 && memcmp(m_pSet, &m_Saved, sizeof m_Saved)) Save();
 	if (now - m_nLastTick >= 100 && m_Screen == ScrPage) {    /* once a second: the live figures */
 		m_bDirty = TRUE;
 	}
@@ -1392,6 +1452,7 @@ void CX16Menu::DrawPage(void)
 		snprintf(v, sizeof v, r->kind == KValue && sel ? "< %s >" : "%s", r->value);
 		if (sel) m_pDisplay->FillRect(8, y, 624, 18, bg);
 		m_pDisplay->Text(16, y + 1, r->label, r->kind == KOff ? C_OFF : r->kind == KInfo ? C_DIM : C_FG, bg);
+		if (r->kind == KValue && Pending(r->id)) m_pDisplay->Text(16 + m_pDisplay->TextWidth(r->label) + 6, y + 1, "*", C_WARN, bg);
 		m_pDisplay->Text(r->label[0] ? 296 : 16, y + 1, v, sel ? 0xFFFFFFFF : r->kind == KOff ? C_OFF : C_HI, bg);
 		y += 19;
 	}
@@ -1402,11 +1463,16 @@ void CX16Menu::DrawPage(void)
 		Footer(L("Flechas: mover y cambiar   Enter: elegir   Tab: otra página   Esc: volver",
 		         "Arrows: move and change   Enter: choose   Tab: next page   Esc: back"), m_Rows[m_nSel].help);
 	}
+	if (!m_Status[0]) {                       /* what waits for a restart, on every page */
+		if (NeedsReboot()) m_pDisplay->Text(12, 442, L("* Hay que reiniciar la Raspberry para aplicar cambios: está en Inicio.", "* Restart the Raspberry to apply changes: it is in Home."), C_WARN, C_BG);
+		else if (m_bNeedReset) m_pDisplay->Text(12, 442, L("Al salir del menú, el X16 se reinicia para aplicar los cambios.", "On leaving the menu, the X16 resets to apply the changes."), C_WARN, C_BG);
+	}
 }
 
 /* the first start with another HDMI mode */
-void CX16Menu::ConfirmDisplay(int nOldMode)
+void CX16Menu::ConfirmDisplay(int nOldMode, int nOldIntScale)
 {
+	m_nOldInt = nOldIntScale;
 	m_nOldMode = nOldMode >= 0 && nOldMode < HDMI_MODES ? nOldMode : 0;
 	Open();
 	m_Screen = ScrConfirm;
@@ -1418,11 +1484,12 @@ void CX16Menu::DrawConfirm(void)
 {
 	char t[100];
 	DrawFrame(L("Modo HDMI", "HDMI mode"));
-	snprintf(t, sizeof t, L("Modo nuevo: %s", "New mode: %s"), L(g_hdmi_modes[m_pSet->hdmi_mode].es, g_hdmi_modes[m_pSet->hdmi_mode].en));
+	snprintf(t, sizeof t, L("Modo nuevo: %s%s", "New mode: %s%s"), L(g_hdmi_modes[m_pSet->hdmi_mode].es, g_hdmi_modes[m_pSet->hdmi_mode].en),
+	         m_pSet->hdmi_mode && m_pSet->int_scale ? L(", píxeles iguales", ", equal pixels") : "");
 	m_pDisplay->Text(16, 120, t, C_HI, C_BG);
 	m_pDisplay->Text(16, 160, L("¿Se ve bien? Pulsa Enter para quedarte con él.", "Can you see it? Press Enter to keep it."), C_FG, C_BG);
 	snprintf(t, sizeof t, L("Si no, en %d segundos vuelve %s y la Raspberry se reinicia.", "If not, in %d seconds %s comes back and the Raspberry restarts."),
-	         m_nConfirmLeft < 0 ? 0 : m_nConfirmLeft, L(g_hdmi_modes[m_nOldMode].es, g_hdmi_modes[m_nOldMode].en));
+	         m_nConfirmLeft < 0 ? 0 : m_nConfirmLeft, m_nOldMode == m_pSet->hdmi_mode ? L("lo de antes", "what was before") : L(g_hdmi_modes[m_nOldMode].es, g_hdmi_modes[m_nOldMode].en));
 	m_pDisplay->Text(16, 190, t, C_FG, C_BG);
 	Footer(L("Enter: quedarse con el modo nuevo", "Enter: keep the new mode"), "");
 }

@@ -97,3 +97,19 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
 ## Publicación en github.com/shaeon/X16MetalCircle
 - README.md (inglés), README_es.md, LICENSE, LEEME.txt y .github/workflows/build.yml. La ROM no se publica.
 - Falta: el visto bueno a la tarjeta de la 1.0, conectar GitHub, crear el repositorio vacío y subir main con la etiqueta v1.0.
+
+## 1.0.1 (23/12/2026)
+- Fallo en una Pi 3 real: 1080p con "Pixeles iguales" (int_scale=1) = rayas verticales y no arranca. Con int_scale=0 va (confirmado por Shaeon).
+- La memoria de imagen pedia 2580 lineas (640x480 pide 2400). Quitada la pagina propia del menu: 2070. Shaeon: "ya va bien" (23/12).
+- Se comprueba lo que da el firmware; si no llega, 640x480 ampliado por la GPU.
+- Al cambiar de modo HDMI: SD:/x16/boot.txt con los pasos del arranque; intento 1 como se eligio, 2 sin pixeles iguales, luego el modo de antes.
+- x16.cfg: el relleno hasta 4 KB es una linea de espacios, no miles de saltos de linea.
+- Las versiones con sufijo ("1.0.1 test", "1.0.1-prueba3") cuentan como anteriores a la definitiva al buscar actualizacion.
+- Falta: 720p con pixeles iguales en la Pi (pide 2520 lineas).
+- Menu: se abre con el cursor en los nombres de las paginas y, despues, donde se cerro. Izquierda/derecha sobre una accion ya no cambian de pagina.
+- Los ajustes se guardan un segundo despues de la ultima tecla (antes, al cerrar el menu). Los que piden reiniciar llevan * y hay aviso al pie (Pending()).
+- La marca de "se ve bien?" (hdmi.txt: modo, intentos, pixeles iguales de antes) se escribe al guardar: vale tambien si se desenchufa, y al cambiar solo pixeles iguales.
+- K400 Plus: F1-F12 sin Fn (k400_fn, pagina Maquina), src/logitech.cpp, pasado de ZXMetalCircle. Sin probar con el teclado.
+- WiFi: calidad de la senal (buena > -60, regular >= -70, mala) como en ZXMetalCircle, en la lista y en Red cuando se esta conectado. Sin probar con WiFi de verdad.
+- Pendiente de decidir: 4:3 / 16:9 en 1080p y 720p, para la 1.1 (en 16:9 no caben pixeles iguales).
+- Sonido por HDMI de fabrica (hdmi_audio=1). Quien tenga ya x16.cfg conserva lo suyo.

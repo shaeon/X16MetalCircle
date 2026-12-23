@@ -124,6 +124,36 @@ void plat_card_own_file(const char *path)
 }
 
 /* before using FatFs while the X16 may be writing: see the card as it is now */
+static bool g_boot_log;
+static void boot_line(BYTE mode, const char *text)
+{
+	FIL f;
+	UINT n;
+	if (f_open(&f, "SD:/x16/boot.txt", mode) == FR_OK) {
+		f_write(&f, text, strlen(text), &n);
+		f_close(&f);
+	}
+}
+void plat_boot_log_start(bool fresh)
+{
+	g_boot_log = true;
+	if (fresh) f_unlink("SD:/x16/boot.txt");
+}
+void plat_boot_log(const char *fmt, ...)
+{
+	if (!g_boot_log) {
+		return;
+	}
+	char text[240];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(text, sizeof text - 1, fmt, ap);
+	va_end(ap);
+	strcat(text, "\n");
+	boot_line(FA_WRITE | FA_OPEN_APPEND, text);
+}
+void plat_boot_log_end(void) { g_boot_log = false; }
+
 void plat_card_refresh(void)
 {
 	if (g_lent && g_fs) {

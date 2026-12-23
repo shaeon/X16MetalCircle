@@ -40,6 +40,11 @@ bool       plat_fsave(const char *path, const void *data, size_t n);
  * emulator's own files, with the size that they have (see cardguard.h). ---- */
 bool plat_card_lent(void);
 int  plat_card_error(void);          /* why plat_fopen(DISK_CARD) failed: CG_...         */
+/* the steps of a start with a new HDMI mode, to SD:/x16/boot.txt (closed after each line):
+ * without a picture there is no other way to know where it stops */
+void plat_boot_log_start(bool fresh);
+void plat_boot_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void plat_boot_log_end(void);
 void plat_card_refresh(void);        /* core 0, before reading with FatFs                */
 void plat_card_own_file(const char *path);     /* one more of ours: the cartridge's NVRAM */
 /* changed: sectors written behind the X16's back; flush: write everything to the card */

@@ -11,6 +11,7 @@
  * License: GPL-3.0-or-later (part of X16MetalCircle)
  */
 #include "kernel.h"
+#include <circle/machineinfo.h>
 #include <circle/startup.h>
 #include "hosttime.h"
 #include "net/modem.h"
@@ -382,17 +383,42 @@ void CKernel::Housekeeping(void)
 CStdlibApp::TShutdownMode CKernel::Run(void)
 {
 	g_lang = m_Settings.lang;
+	/* The first starts with a new HDMI mode: each time that one did not get to the
+	 * question (hung, or switched off for lack of picture) the next one tries another way:
+	 * 1 = as chosen, 2 = without the whole factor; then back to the old mode. */
+	THdmiMark mark = { 0, 0, 0 };
+	bool trying = HdmiMarkRead(&mark);
+	if (trying && mark.tries >= 2) {
+		m_Settings.hdmi_mode = mark.mode;
+		m_Settings.int_scale = mark.int_scale;
+		SettingsSave(&m_Settings, CFG_FILE);
+		remove(HDMI_MARK);
+		trying = false;
+	} else if (trying && mark.tries == 1) {
+		m_Settings.int_scale = 0;
+	}
 	/* make config.txt match the chosen video mode / audio output; if it had to change,
 	 * reboot once so the firmware picks it up (a second pass finds nothing to change) */
 	if (SettingsApplyBootConfig(&m_Settings)) {
 		m_Logger.Write("X16MetalCircle", LogNotice, "config.txt updated, rebooting");
 		return ShutdownReboot;
 	}
+	if (trying) {
+		mark.tries++;
+		HdmiMarkWrite(&mark);
+		plat_boot_log_start(mark.tries == 1);
+		CMachineInfo *mi = CMachineInfo::Get();
+		plat_boot_log("--- X16MetalCircle " X16METAL_VERSION ", %s, try %d", mi->GetMachineName(), mark.tries);
+		plat_boot_log("clocks: ARM %u, core %u, card %u MHz", mi->GetClockRate(CLOCK_ID_ARM) / 1000000,
+		              mi->GetClockRate(CLOCK_ID_CORE) / 1000000, mi->GetClockRate(CLOCK_ID_EMMC) / 1000000);
+	}
+	plat_boot_log("mode %d, sharp %d, whole scale %d", m_Settings.hdmi_mode, m_Settings.sharp, m_Settings.int_scale);
 	m_pDisplay = new CX16Display(2, m_Settings.int_scale && m_Settings.hdmi_mode);
 	if (!m_pDisplay->Initialize()) {
 		Fatal("frame buffer init failed");
 		return ShutdownHalt;
 	}
+	plat_boot_log("display ready");
 	CX16Display *d = m_pDisplay;
 	m_nBootMode = m_Settings.hdmi_mode;
 	/* 640x480@60 is VIC 1; tell the monitor whether to show it as 4:3 or 16:9 */
@@ -410,6 +436,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		}
 	}
 
+	plat_boot_log("ROM: %u KB", m_nRomSize / 1024);
 	machine_config_t cfg;
 	memset(&cfg, 0, sizeof cfg);
 	cfg.rom = m_pRom;
@@ -448,6 +475,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		machine_request_disk(m_Settings.disk);
 	}
 
+	plat_boot_log("X16 ready, starting the cores");
 	m_pCores = new CX16Cores(CMemorySystem::Get());
 	if (!m_pCores->Initialize()) {
 		Fatal("cannot start the other CPU cores");
@@ -457,12 +485,14 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	x16_idle_verdict();              /* decides whether idle cores may sleep in WFE */
 	m_Logger.Write("X16MetalCircle", LogNotice, "idle mode: %s", x16_wfe_ok ? "WFE sleep" : "spin");
 
+	plat_boot_log("cores running; USB");
 	/* the X16 is running now; bring up USB and sound without delaying it */
 #if !defined(X16_QEMU) || RASPPI != 4                     /* QEMU has no USB in its Pi 4 */
 	if (!m_USB.Initialize()) {
 		m_Logger.Write("X16MetalCircle", LogWarning, "USB init failed");
 	}
 #endif
+	plat_boot_log("USB ready");
 	m_pInput = new CX16Input(&m_USB, &m_Settings);
 	m_pMenu = new CX16Menu(d, m_pInput, &m_Settings, CFG_FILE);
 	WebSetMenu(m_pMenu, &m_Settings);
@@ -488,12 +518,15 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	}
 #endif
 
+	plat_boot_log("sound ready");
 	m_MIDI.Start(&m_Settings, m_Settings.midi_out == MIDI_TO_GPIO14 ? m_pSerial : 0);
 	m_Net.Start();
 	new CModem(&m_Settings);
 	if (m_Settings.sync_video) {
+		plat_boot_log("measuring the refresh");
 		d->SyncToDisplay();
 	}
+	plat_boot_log("refresh %u us; clock", (unsigned) (framesync_period_ns() / 1000));
 	governor_init(&m_Governor, m_Throttle.GetMinClockRate() / 1000000, m_Throttle.GetMaxClockRate() / 1000000);
 	SetClock(m_Governor.cur);
 	m_nTemp = m_Throttle.GetTemperature();
@@ -504,10 +537,10 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	         "seconds;temp C;MHz;machine %%;render0 %%;render1 %%;late frames;frames drawn;state;clock mode;throttled;repeated frames;frame us;sound gaps;sound skips\n",
 	         (unsigned) RASPPI, m_Governor.min, m_Governor.max, m_Settings.therm_limit);
 
-	if (FILE *f = fopen(HDMI_MARK, "rb")) {
-		int old = 0;
-		if (fscanf(f, "%d", &old) == 1) m_pMenu->ConfirmDisplay(old);
-		fclose(f);
+	if (trying) {
+		m_pMenu->ConfirmDisplay(mark.mode, mark.int_scale);
+		plat_boot_log("asking whether it can be seen");
+		plat_boot_log_end();
 	} else if (m_Update.GetUnfinished()[0]) {
 		m_pMenu->UpdateUnfinished();
 	}
@@ -571,13 +604,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 				f_mount(0, "SD:", 0);
 				return ShutdownHalt;
 			}
-			/* another HDMI mode: the next start asks whether it can be seen */
-			if (m_Settings.hdmi_mode != m_nBootMode && !m_pMenu->DisplayReverted()) {
-				if (FILE *f = fopen(HDMI_MARK, "wb")) {
-					fprintf(f, "%d\n", m_nBootMode);
-					fclose(f);
-				}
-			}
+			m_pMenu->MarkDisplay();       /* (while the X16 had the card it could not be written) */
 			SettingsApplyBootConfig(&m_Settings);
 			return ShutdownReboot;
 		}

@@ -233,7 +233,10 @@ int main (void)
 	// 8. Versiones
 	chk ("versiones: 1.06 < 1.07, 1.10 > 1.9, 1.06 = 1.06",
 	     CUpdater::CompareVersions ("1.06", "1.07") < 0 && CUpdater::CompareVersions ("1.10", "1.9") > 0
-	     && CUpdater::CompareVersions ("1.06", "1.06") == 0);
+	     && CUpdater::CompareVersions ("1.06", "1.06") == 0
+	     && CUpdater::CompareVersions ("1.0.1 test", "1.0.1") < 0 && CUpdater::CompareVersions ("1.0.1", "1.0.1-prueba3") > 0
+	     && CUpdater::CompareVersions ("1.0.1-prueba3", "1.0") > 0 && CUpdater::CompareVersions ("1.0.2 test", "1.0.1") > 0
+	     && CUpdater::CompareVersions ("1.0.1 test", "1.0.1 test") == 0 && CUpdater::CompareVersions ("1.0", "1.0.1") < 0);
 
 	// 9. La respuesta de GitHub (con el formato de su API) y el plan B
 	{

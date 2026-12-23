@@ -31,10 +31,10 @@ public:
 	TMenuInfo Info;
 
 	/* after a change of the HDMI mode: 15 seconds to press a key, or the old one comes back */
-	void ConfirmDisplay(int nOldMode);
+	void ConfirmDisplay(int nOldMode, int nOldIntScale);
+	void MarkDisplay(void);           /* another HDMI mode: the next start asks whether it can be seen */
 	/* an update was left half done: offer to finish it */
 	void UpdateUnfinished(void);
-	bool DisplayReverted(void) const { return m_bReverted; }
 	bool PowerOff(void) const { return m_bPowerOff; }       /* (when Step() returns TRUE) */
 
 	/* the settings, for the web page: pages, their options and the values of each */
@@ -45,7 +45,7 @@ public:
 	/* "id=index&id=index...", as if changed in the menu, and saved */
 	void ApplyOptions(const char *list);
 	bool NeedsReset(void) const { return m_bNeedReset; }
-	bool NeedsReboot(void) const { return m_bNeedReboot; }
+	bool NeedsReboot(void) const;
 	void ResetDone(void) { m_bNeedReset = false; }
 	void Leave(bool off) { if (!m_bOpen) Open(); else Save(); m_bPowerOff = off; m_bReboot = TRUE; }      /* restart or turn off the Pi */
 
@@ -75,6 +75,7 @@ private:
 	void OptionSet(int id, int i);
 	void Activate(int id);            /* enter on an action             */
 	void Save(void);
+	bool Pending(int id) const;       /* changed, and waits for the restart of the Pi */
 	void Cards(void);                 /* the expansion cards, as set */
 
 	void GoPage(int page);
@@ -125,12 +126,15 @@ private:
 	const char *m_pCfg;
 	boolean m_bOpen, m_bDirty, m_bReboot;
 	bool m_bNeedReset;            /* a change waits for the X16's reset */
-	bool m_bNeedReboot;           /* a change waits for the Pi's restart */
+	bool m_bNeedReboot;           /* a new network or name waits for the Pi's restart (for the options, see Pending()) */
+	TSettings m_Boot, m_Saved;    /* the settings the Pi started with, and those on the card */
+	unsigned m_nLastNav;
+	bool m_bMarked;               /* HDMI_MARK was written for a change made now */
 	TScreen m_Screen;
 	int m_Page;
 	bool m_bTabs;                 /* the cursor is on the names of the pages */
 	bool m_bPowerOff, m_bReverted;
-	int m_nOldMode, m_nConfirmLeft;
+	int m_nOldMode, m_nOldInt, m_nConfirmLeft;
 	unsigned m_nConfirmStart;
 	int m_nSel, m_nTop;
 	int m_PageSel[PgCount];

@@ -32,6 +32,20 @@ CX16Display::CX16Display(unsigned nRenderers, boolean bIntScale)
 	}
 }
 
+/* what the firmware gives is checked: writing past its end would be writing over the firmware */
+boolean CX16Display::GetFrameBuffer(void)
+{
+	unsigned lines = Lines();
+	plat_boot_log("frame buffer: asking for %dx%d, %u lines", m_nFbW, m_nFbH, lines);
+	m_pFB = new CBcmFrameBuffer(m_nFbW, m_nFbH, 16, m_nFbW, lines);
+	boolean ok = m_pFB->Initialize();
+	m_pBase = (u8 *) (uintptr) m_pFB->GetBuffer();
+	m_nPitch = m_pFB->GetPitch();
+	plat_boot_log("frame buffer: %s, %ux%u at 0x%X, %u bytes, pitch %u", ok ? "ok" : "FAILED", m_pFB->GetWidth(), m_pFB->GetHeight(),
+	              (unsigned) m_pFB->GetBuffer(), (unsigned) m_pFB->GetSize(), m_nPitch);
+	return ok && m_nPitch >= (unsigned) m_nFbW * 2 && (u64) m_pFB->GetSize() >= (u64) m_nPitch * lines;
+}
+
 boolean CX16Display::Initialize(void)
 {
 	if (m_bIntScale) {
@@ -49,21 +63,31 @@ boolean CX16Display::Initialize(void)
 				m_nY = (m_nFbH - H) / 2;
 				m_nStep = m_nFbH - m_nY;        /* the pages share their black borders: the firmware takes 4096 lines */
 			}
+			plat_boot_log("display %ux%u, scale %d", Dim.nWidth, Dim.nHeight, k);
 			CLogger::Get()->Write("display", LogNotice, "%ux%u, scale %d: frame buffer %dx%d",
 			                      Dim.nWidth, Dim.nHeight, k, m_nFbW, m_nFbH);
 		}
 	}
-	m_pFB = new CBcmFrameBuffer(m_nFbW, m_nFbH, 16, m_nFbW, m_nStep * PAGES + m_nFbH);
-	if (!m_pFB->Initialize()) {
-		return FALSE;
+	if (!GetFrameBuffer()) {
+		if (!m_bIntScale || m_nFbW == W) {
+			return FALSE;
+		}
+		/* the firmware does not take that size: as without a whole factor */
+		delete m_pFB;
+		m_nFbW = W;
+		m_nFbH = m_nStep = H;
+		m_nX = m_nY = 0;
+		if (!GetFrameBuffer()) {
+			return FALSE;
+		}
 	}
-	m_pBase = (u8 *) (uintptr) m_pFB->GetBuffer();
-	m_nPitch = m_pFB->GetPitch();
 	m_pMenu = new u16[W * H];
-	if (m_nPitch < (unsigned) m_nFbW * 2) {
-		return FALSE;
+	{
+		const u16 *p = (const u16 *) m_pBase;
+		plat_boot_log("frame buffer: it holds %04X %04X %04X %04X %04X %04X %04X %04X %04X %04X %04X %04X; clearing",
+		              p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11]);
 	}
-	memset(m_pBase, 0, (size_t) m_nPitch * (m_nStep * PAGES + m_nFbH));
+	memset(m_pBase, 0, (size_t) m_nPitch * Lines());
 	return TRUE;
 }
 
@@ -219,14 +243,23 @@ void CX16Display::ShowMenu(boolean show)
 	}
 }
 
+/* The menu needs no page of its own: with m_nShown = n the screen shows frame n-1 and the renderers
+ * stop after n+1, so the page of n-2 is free while the menu is open. (A fifth page made the frame
+ * buffer of the whole factor 2580 lines at 1080p, and a Pi 3 showed only stripes.) */
+unsigned CX16Display::MenuPage(void) const
+{
+	return (m_nShown + PAGES - 2) % PAGES;
+}
+
 void CX16Display::Present(void)
 {
+	const unsigned page = MenuPage();
 	for (int y = 0; y < H; y++) {
-		volatile u64 *out = (volatile u64 *) Row(MENU_PAGE, y);
+		volatile u64 *out = (volatile u64 *) Row(page, y);
 		const u64 *in = (const u64 *) (m_pMenu + W * y);
 		for (int i = 0; i < W / 4; i++) out[i] = in[i];
 	}
-	m_pFB->SetVirtualOffset(0, MENU_PAGE * m_nStep);
+	m_pFB->SetVirtualOffset(0, page * m_nStep);
 }
 
 /* the next character of a UTF-8 text, as Latin-1 (what the font has) */

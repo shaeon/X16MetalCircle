@@ -7,7 +7,7 @@
 CIRCLESTDLIB ?= ../circle-stdlib
 include $(CIRCLESTDLIB)/Config.mk
 
-SRC_OBJS = src/main.o src/kernel.o src/display.o src/input.o src/menu.o src/settings.o src/configtxt.o src/exclusions.o \
+SRC_OBJS = src/main.o src/kernel.o src/display.o src/input.o src/logitech.o src/menu.o src/settings.o src/configtxt.o src/exclusions.o \
            src/audio_out.o src/platform_circle.o src/machine.o src/render_core.o \
            src/imgcache.o src/fileio.o src/ieee_prg.o src/roms.o \
            src/idle.o src/governor.o src/framesync.o src/hdmi_aspect.o src/cardguard.o src/uart16550.o src/midicard.o src/serialcard.o src/net/modem.o src/midiio.o src/hosttime.o src/summertime.o \

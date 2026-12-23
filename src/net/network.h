@@ -42,6 +42,7 @@ public:
 	TNetState   GetState(void) const { return m_State; }
 	bool        IsRunning(void) const { return m_State == NetStateRunning; }
 	bool        IsWiFi(void) const { return m_bWiFi; }
+	int         GetSignal(void);             /* of the WiFi in use, dBm; 0 = not known */
 	const char *GetIPAddress(void) const { return m_IPAddress; }
 	const char *GetStateText(void) const;    /* for the menu */
 	CNetSubSystem *GetNet(void) const { return m_State == NetStateRunning ? m_pNet : 0; }
@@ -64,6 +65,8 @@ private:
 	CBcm4343Device *m_pWLAN;
 	CNetSubSystem *m_pNet;
 	CWPASupplicant *m_pSupplicant;
+	int m_nSignal;
+	unsigned m_nSignalTime;
 	char m_IPAddress[20];
 	char m_WiFiName[WIFI_SSID_MAX + 1];      /* the first saved network */
 	static CNetworkManager *s_pThis;

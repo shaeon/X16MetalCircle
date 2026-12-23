@@ -67,7 +67,7 @@ private:
 
 CNetworkManager::CNetworkManager(const TSettings *s)
 :	m_pSet(s), m_State(NetStateOff), m_bWiFi(FALSE), m_bServices(FALSE), m_pError(""),
-	m_pWLAN(0), m_pNet(0), m_pSupplicant(0)
+	m_pWLAN(0), m_pNet(0), m_pSupplicant(0), m_nSignal(0), m_nSignalTime(0)
 {
 	m_IPAddress[0] = m_WiFiName[0] = 0;
 	s_pThis = this;
@@ -209,6 +209,19 @@ void CNetworkManager::Process(void)
 		static const char *Text[] = { "path=/", 0 };
 		mdns->PublishService("X16MetalCircle", "_http._tcp", 80, Text);
 	}
+}
+
+int CNetworkManager::GetSignal(void)
+{
+	if (!IsWiFi() || !IsRunning()) {
+		return 0;
+	}
+	unsigned now = CTimer::Get()->GetUptime();        /* the chip is asked every 3 seconds at most */
+	if (!m_nSignalTime || now - m_nSignalTime >= 3) {
+		m_nSignal = ether4330_get_rssi();
+		m_nSignalTime = now | 1;
+	}
+	return m_nSignal;
 }
 
 const char *CNetworkManager::GetStateText(void) const

@@ -1,4 +1,4 @@
-X16MetalCircle 1.0: Commander X16 para Raspberry Pi 3 y 4 / for the Raspberry Pi 3 and 4
+X16MetalCircle 1.0.1: Commander X16 para Raspberry Pi 3 y 4 / for the Raspberry Pi 3 and 4
 https://github.com/shaeon/X16MetalCircle
 
 ESPAÑOL

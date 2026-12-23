@@ -80,6 +80,22 @@ boolean CUpdater::IsKernel (const char *pPath)
 
 int CUpdater::CompareVersions (const char *a, const char *b)
 {
+	// "1.0.1 test", "1.0.1-prueba3": anteriores a la 1.0.1; los números deciden primero
+	unsigned nA = strspn (a, "0123456789."), nB = strspn (b, "0123456789.");
+	if (a[nA] != '\0' || b[nB] != '\0')
+	{
+		char A[32], B[32];
+		Join (A, sizeof A, a, (const char *) 0);
+		Join (B, sizeof B, b, (const char *) 0);
+		if (nA < sizeof A) A[nA] = '\0';
+		if (nB < sizeof B) B[nB] = '\0';
+		int n = CompareVersions (A, B);
+		if (n != 0) return n;
+		if (a[nA] == '\0') return 1;
+		if (b[nB] == '\0') return -1;
+		n = strcmp (a + nA, b + nB);
+		return n < 0 ? -1 : n > 0;
+	}
 	// "1.06" frente a "1.10": cada parte como número
 	while (*a != '\0' || *b != '\0')
 	{

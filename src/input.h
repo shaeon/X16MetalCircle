@@ -8,6 +8,7 @@
 #include <circle/input/mouse.h>
 #include <circle/input/keymap.h>
 #include "settings.h"
+#include "logitech.h"
 
 /* menu navigation events produced by keyboard / pad */
 enum TNavKey {
@@ -22,11 +23,13 @@ public:
 	CX16Input(CUSBHCIDevice *pUSB, TSettings *pSettings);
 	void Poll(void);                       /* core 0: hot-plug scan          */
 	TNavKey GetNav(void);                  /* pop a menu event               */
+	boolean NavWaiting(void) const { return m_nTail != m_nHead; }
 	void SetMenuMode(boolean on);          /* in menu mode input goes to menu */
 	boolean MenuToggleRequested(void);
 	/* text entry: typed characters (Latin-1), 8 = backspace, 13 = enter, 27 = escape, 0 = nothing */
 	void SetTextMode(boolean on) { m_nTextTail = m_nTextHead; m_bText = on; }
 	int  GetChar(void);
+	void SetK400(bool fn) { m_K400.Set(fn); }   /* Logitech K400 Plus: F1-F12 without Fn */
 	void SetLayout(int keymap);            /* of what is typed: the nearest to this KERNAL layout */
 	/* pads, for the menu: raw and translated state, whatever the menu does with them */
 	bool     PadPresent(unsigned i) const { return i < PADS && m_pPad[i] != 0; }
@@ -37,6 +40,7 @@ public:
 
 private:
 	static void KeyHandler(unsigned char mods, const unsigned char keys[6]);
+	static void KeyboardRemoved(CDevice *pDevice, void *pContext);
 	static void MouseHandler(unsigned buttons, int dx, int dy, int wheel);
 	static void PadHandler(unsigned idx, const TGamePadState *state);
 	void PushNav(TNavKey k);
@@ -45,6 +49,7 @@ private:
 
 	CUSBHCIDevice *m_pUSB;
 	CUSBKeyboardDevice *m_pKeyboard;
+	CLogitechFn m_K400;
 	CMouseDevice *m_pMouse;
 	TSettings *m_pSet;
 	CKeyMap m_KeyMap;

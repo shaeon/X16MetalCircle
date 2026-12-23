@@ -10,7 +10,7 @@ First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Telegram group**: questions, tests and news at <https://t.me/x16MetalCircle>
 
-> **Version 1.0 (December 2026).** Tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
+> **Version 1.0.1 (December 2026).** Tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
 
 ## Thanks
 
@@ -31,15 +31,15 @@ The credits and the licence can also be seen in the emulator itself: F12, System
 
 ## What it does
 
-- **Menu** with F12 (or Start+Select on a gamepad), in English and Spanish (it starts in English: System page, "Language"), in pages: Home, Disks, Machine, Picture, Pads, Network, Cards and System. The X16 pauses while it is open, and the Pi goes down to its lowest clock.
+- **Menu** with F12 (or Start+Select on a gamepad), in English and Spanish (it starts in English: System page, "Language"), in pages: Home, Disks, Machine, Picture, Pads, Network, Cards and System. It opens on the page where it was closed, settings are saved as they are changed, and the ones that need a restart are marked. The X16 pauses while it is open, and the Pi goes down to its lowest clock.
 - **The X16's disk**, chosen in Disks:
   - an **image** (`.img`, FAT32, the same as x16-emulator's), kept in RAM and read ahead in the background;
   - or **the Pi's own card**, whole, with no image. The files the Pi needs to start, the ROM and the settings cannot be changed or deleted from the X16, and it cannot read the WiFi passwords. The card must be FAT32 with an MBR partition table.
 - **Machine**: up to 2 MB of banked RAM, 65C02 or 65C816, `.crt` cartridges with their NVRAM, the clock and its NVRAM, and the YM2151 interrupt.
 - **Programs**: `.prg` files loaded straight from the menu, and fast loading from BASIC.
 - **Picture**: 640×480 at 60 Hz (4:3 or 16:9), or the TV and monitor modes up to 1080p, with a sharp, soft or very soft picture, equal pixels and scan lines. If the new mode cannot be seen, the old one comes back by itself after 15 seconds. The X16 can follow the display's refresh (up to 0.8 % faster) so that motion is smooth, or keep its exact speed.
-- **Sound** through HDMI or the 3.5 mm jack, with volume.
-- **Keyboard, mouse and four USB gamepads**, each one on the port you choose, with a button test and reassignment.
+- **Sound** through HDMI (as it comes) or the 3.5 mm jack, with volume.
+- **Keyboard, mouse and four USB gamepads**, each one on the port you choose, with a button test and reassignment. On the Logitech K400 Plus, F1-F12 can work without the Fn key (Machine page).
 - **Network** by cable or 2.4 GHz WiFi: it sets the X16's clock, and has a **web page** (`http://x16metalcircle.local/`, or the address in the menu):
   - **files**: upload (showing how much is done and left, or by dropping them), download, rename, copy, move, replace and delete, make folders and edit texts. Clicking a `.img`, `.prg` or `.crt` opens it in the X16;
   - **settings**: the options of the menu, and restarting or turning off the Pi;

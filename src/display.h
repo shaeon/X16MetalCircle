@@ -1,4 +1,4 @@
-/* display.h - 640x480x16 (RGB565) frame buffer with 4 emulator pages + 1 menu page */
+/* display.h - 640x480x16 (RGB565) frame buffer with 4 pages; the menu uses the one that is free */
 #ifndef X16METAL_DISPLAY_H
 #define X16METAL_DISPLAY_H
 
@@ -9,7 +9,7 @@
 class CX16Display
 {
 public:
-	enum { W = 640, H = 480, PAGES = 4, MENU_PAGE = 4 };
+	enum { W = 640, H = 480, PAGES = 4 };
 
 	/* nIntScale: the largest whole scale factor that fits, the rest of the screen black */
 	CX16Display(unsigned nRenderers, boolean bIntScale);
@@ -46,6 +46,9 @@ private:
 
 	unsigned m_nRenderers;
 	int m_nFbW, m_nFbH;           /* frame buffer size: 640x480, or more with a black frame */
+	boolean GetFrameBuffer(void);
+	unsigned Lines(void) const { return (unsigned) (m_nStep * (PAGES - 1) + m_nFbH); }
+	unsigned MenuPage(void) const;
 	int m_nX, m_nY;               /* where the picture is in it */
 	int m_nStep;                  /* lines from one page to the next */
 	boolean m_bIntScale;
