@@ -20,6 +20,7 @@
 #include "net/network.h"
 #include "midiio.h"
 #include "net/modem.h"
+#include <circle/machineinfo.h>
 #include <circle/timer.h>
 #include <fatfs/ff.h>
 #include <string.h>
@@ -115,8 +116,8 @@ bool CX16Menu::Pending(int id) const
 	switch (id) {
 	case R_CACHE: return s->cache_mb != b->cache_mb;
 	case R_HDMI: return s->hdmi_mode != b->hdmi_mode;
-	case R_SHARP: return s->hdmi_mode && s->sharp != b->sharp;
-	case R_INTSCALE: return s->hdmi_mode && s->int_scale != b->int_scale;
+	case R_SHARP: return RASPPI < 5 && s->hdmi_mode && s->sharp != b->sharp;        /* (on the Pi 5, at once) */
+	case R_INTSCALE: return RASPPI < 5 && s->hdmi_mode && s->int_scale != b->int_scale;
 	case R_AUDIO: return s->hdmi_audio != b->hdmi_audio;
 	case R_NETMODE: return s->net_mode != b->net_mode;
 	case R_TIMENET: return s->time_net != b->time_net;
@@ -246,6 +247,7 @@ void CX16Menu::BuildPage(void)
 		} else {
 			Info_(L("Versión", "Version"), "%s", Info.version ? Info.version : "");
 		}
+		Info_(L("Modelo", "Model"), "%s", CMachineInfo::Get()->GetMachineName());
 		if (CNetworkManager::Get()->IsRunning()) Info_(L("Red", "Network"), "%s", CNetworkManager::Get()->GetStateText());
 		if (Info.temp) {
 			Info_(L("Temperatura y reloj", "Temperature and clock"), L("%u °C, %u MHz%s", "%u °C, %u MHz%s"), Info.temp, Info.mhz,
@@ -280,6 +282,13 @@ void CX16Menu::BuildPage(void)
 
 	case PgPicture:
 		Value(R_HDMI, L("Modo HDMI", "HDMI mode"), L("A 60 Hz. Al reiniciar la Raspberry; si no se ve, vuelve solo el de antes.", "At 60 Hz. After restarting; if there is no picture, the old one comes back."), "%s", L(g_hdmi_modes[s->hdmi_mode].es, g_hdmi_modes[s->hdmi_mode].en));
+#if RASPPI >= 5
+		OptionName(R_SHARP, s->sharp, buf, sizeof buf);
+		Value(R_SHARP, L("Nitidez", "Sharpness"), L("Cómo amplía la Pi la imagen.", "How the Pi enlarges the picture."), "%s", buf);
+		Value(R_INTSCALE, L("Píxeles iguales", "Equal pixels"), L("Amplía un número entero de veces, con un marco negro.", "Enlarges a whole number of times, with a black frame."), "%s", on_off(s->int_scale));
+		if (s->int_scale) Off(R_ASPECT, L("Formato de la imagen", "Aspect of the picture"), L("(con píxeles iguales, 4:3)", "(with equal pixels, 4:3)"));
+		else Value(R_ASPECT, L("Formato de la imagen", "Aspect of the picture"), L("En 16:9 estira la imagen a toda la pantalla.", "16:9 stretches the picture to the whole display."), "%s", s->video_mode ? "16:9" : "4:3");
+#else
 		if (s->hdmi_mode == 0) {
 			Off(R_SHARP, L("Nitidez", "Sharpness"), L("(en 640x480 amplía la pantalla)", "(at 640x480 the display enlarges)"));
 			Off(R_INTSCALE, L("Píxeles iguales", "Equal pixels"), "");
@@ -290,6 +299,7 @@ void CX16Menu::BuildPage(void)
 		}
 		if (Info.boot_mode) Off(R_ASPECT, L("Formato de la imagen", "Aspect of the picture"), L("(solo en 640x480)", "(only at 640x480)"));
 		else Value(R_ASPECT, L("Formato de la imagen", "Aspect of the picture"), L("Lo que se le dice al televisor. En 16:9 estira la imagen.", "What the display is told. 16:9 stretches the picture."), "%s", s->video_mode ? "16:9" : "4:3");
+#endif
 		Value(R_SCAN, L("Líneas de barrido", "Scan lines"), L("Oscurece una de cada dos líneas, como un monitor de tubo.", "Darkens every second line, like a tube monitor."), "%s",
 		      s->scanlines == 0 ? L("no", "off") : s->scanlines == 1 ? L("suaves", "soft") : L("fuertes", "strong"));
 		Value(R_SYNC, L("Velocidad", "Speed"), L("Seguir a la pantalla: sin tirones, un 0,8 % más deprisa.", "Following the display: smooth, 0.8 % faster."), "%s",
@@ -590,10 +600,11 @@ void CX16Menu::OptionSet(int id, int i)
 	case R_MIDLINE: s->midline = i; machine_set_options(s->cpu816, s->midline, s->ym_irq); break;
 	case R_YMIRQ: s->ym_irq = i; machine_set_options(s->cpu816, s->midline, s->ym_irq); break;
 	case R_HDMI: s->hdmi_mode = i; break;
-	case R_SHARP: s->sharp = i; break;
-	case R_INTSCALE: s->int_scale = i; break;
+	case R_SHARP: s->sharp = i; m_pDisplay->SetPicture(s->video_mode, s->sharp != 0, s->int_scale); break;
+	case R_INTSCALE: s->int_scale = i; m_pDisplay->SetPicture(s->video_mode, s->sharp != 0, s->int_scale); break;
 	case R_ASPECT:                            /* same 640x480 picture; only the InfoFrame flag changes, no reboot */
 		s->video_mode = i;
+		m_pDisplay->SetPicture(s->video_mode, s->sharp != 0, s->int_scale);
 		if (Info.boot_mode == 0 && !HdmiAspectApply((unsigned) s->video_mode)) {
 			Status("%s", L("La salida HDMI no lo admite (¿modo DVI?)", "The HDMI output does not take it (DVI mode?)"));
 		}

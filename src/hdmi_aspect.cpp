@@ -37,6 +37,11 @@
 #define PACKET_RAM_ON      (1u << 16)
 #define AVI_PACKET         2u                 /* InfoFrame type 0x82 - 0x80 */
 
+#if defined(RASPPI) && RASPPI >= 5
+/* here the display controller gives the picture its shape: CX16Display::SetPicture() */
+int HdmiAspectApply(unsigned) { return 1; }
+#else
+
 static bool WaitStatus(u32 mask, bool set)
 {
 	u32 t0 = CTimer::GetClockTicks();
@@ -113,3 +118,4 @@ int HdmiAspectApply(unsigned wide)
 	WaitStatus(bit, true);
 	return 1;
 }
+#endif

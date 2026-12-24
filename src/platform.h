@@ -61,6 +61,8 @@ void  plat_free_big(void *p);       /* release what plat_alloc_big returned  */
 /* Returns the base of the 640x480 XRGB8888 back page for the next frame, plus
  * its pitch in bytes. Called by every renderer once per frame, with the same
  * 'frame_seq' for all of them. May block briefly until the page is free. */
+/* is the page for this frame free already? (plat_frame_acquire() waits) */
+bool     plat_frame_ready(unsigned frame_seq);
 uint8_t *plat_frame_acquire(unsigned frame_seq, unsigned *pitch);
 /* A renderer finished writing its share of frame 'frame_seq'. */
 void     plat_frame_release(unsigned renderer_index, unsigned frame_seq);

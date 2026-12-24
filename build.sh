@@ -1,14 +1,14 @@
 #!/bin/bash
 #
 # build.sh - builds X16MetalCircle for the Raspberry Pi 3 / Zero 2 W (kernel8.img) and
-# the Raspberry Pi 4 / 400 (kernel8-rpi4.img), and assembles an SD card folder
-# (./sdcard) with the firmware files. One card works in both.
+# the Raspberry Pi 4 / 400 (kernel8-rpi4.img) and the Raspberry Pi 5 / 500 (kernel_2712.img),
+# and assembles an SD card folder (./sdcard) with the firmware files. One card works in all.
 #
 # Needs: a GCC for "aarch64-none-elf" in PATH (13.x - 15.x), git, make, and
 #        network access once.
 #
-# Usage: ./build.sh            both, incremental
-#        ./build.sh 4          only the Pi 4 (or 3)
+# Usage: ./build.sh            all three, incremental
+#        ./build.sh 4          only the Pi 4 (or 3, or 5)
 #        CLEAN=1 ./build.sh    from scratch
 #        QEMU=1 ./build.sh     kernels without sound for QEMU, in ./qemu
 #
@@ -23,10 +23,10 @@ JOBS="${JOBS:-$(nproc)}"
 CSTDLIB_TAG="${CSTDLIB_TAG:-v21}"             # circle-stdlib v21 = Circle Step51.1.1
 FIRMWARE=0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68   # the firmware that Circle Step51 was tested with
 KERNEL_MB=8                                   # code+data+bss reserve (disk cache is heap)
-TARGETS="${*:-3 4}"
+TARGETS="${*:-3 4 5}"
 
 command -v "${PREFIX}gcc" >/dev/null || { echo "Missing ${PREFIX}gcc in PATH"; exit 1; }
-[ "$CLEAN" = 1 ] && rm -rf "$WORK"/r[34] "$WORK"/x16-r[34]
+[ "$CLEAN" = 1 ] && rm -rf "$WORK"/r[345] "$WORK"/x16-r[345]
 mkdir -p "$WORK"; WORK="$(cd "$WORK" && pwd)"
 
 SRC="$WORK/circle-stdlib"
@@ -39,11 +39,14 @@ SRC="$WORK/circle-stdlib"
 WFW="$SRC/libs/circle/addon/wlan/firmware"
 [ -s "$WFW/brcmfmac43456-sdio.clm_blob" ] || make -C "$WFW" firmware ||
 	echo "WARNING: no WiFi firmware (see $WFW/Makefile); the cable works without it"
+for e in bin txt clm_blob; do                 # the Pi 5 has the same chip and looks for its own names
+	[ -s "$WFW/brcmfmac43455-sdio.$e" ] && cp "$WFW/brcmfmac43455-sdio.$e" "$WFW/brcmfmac43455-sdio.raspberrypi,5-model-b.$e"
+done
 
 OUT="$ROOT/sdcard"; mkdir -p "$OUT/x16"
 
 for R in $TARGETS; do
-	case "$R" in 3) KERNEL=kernel8.img;; 4) KERNEL=kernel8-rpi4.img;; *) echo "Unknown target $R (3 or 4)"; exit 1;; esac
+	case "$R" in 3) KERNEL=kernel8.img;; 4) KERNEL=kernel8-rpi4.img;; 5) KERNEL=kernel_2712.img;; *) echo "Unknown target $R (3, 4 or 5)"; exit 1;; esac
 	S="$WORK/r$R"; C="$S/libs/circle"
 	if [ ! -f "$S/.done" ]; then
 		rm -rf "$S"; cp -a "$SRC" "$S"
@@ -79,10 +82,14 @@ fi
 cp "$ROOT/boot/config.txt" "$ROOT/boot/cmdline.txt" "$ROOT/boot/excluir.txt" "$OUT/"
 FW="$WORK/firmware"; mkdir -p "$FW"
 for f in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat LICENCE.broadcom \
-         bcm2711-rpi-4-b.dtb bcm2711-rpi-400.dtb bcm2711-rpi-cm4.dtb; do
+         bcm2711-rpi-4-b.dtb bcm2711-rpi-400.dtb bcm2711-rpi-cm4.dtb \
+         bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb bcm2712-d-rpi-5-b.dtb bcm2712-rpi-500.dtb \
+         bcm2712-rpi-cm5-cm5io.dtb bcm2712-rpi-cm5l-cm5io.dtb bcm2712-rpi-cm5-cm4io.dtb bcm2712-rpi-cm5l-cm4io.dtb \
+         overlays/bcm2712d0.dtbo; do
+	mkdir -p "$FW/overlays" "$OUT/overlays"
 	[ -s "$FW/$f" ] || curl -fsSL -o "$FW/$f" "https://github.com/raspberrypi/firmware/raw/$FIRMWARE/boot/$f" ||
 		{ rm -f "$FW/$f"; echo "WARNING: download $f by hand into $FW"; continue; }
-	cp "$FW/$f" "$OUT/"
+	cp "$FW/$f" "$OUT/$f"
 done
 mkdir -p "$OUT/certs"; cp "$ROOT/boot/certs/cacert.pem" "$OUT/certs/"
 mkdir -p "$OUT/firmware"; cp "$WFW"/brcmfmac434* "$OUT/firmware/" 2>/dev/null || true

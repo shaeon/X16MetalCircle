@@ -1,5 +1,5 @@
 # X16MetalCircle - Raspberry Pi firmware configuration (64-bit)
-# Pi 3 / 3B+ / Zero 2 W: kernel8.img      Pi 4 / 400 / CM4: kernel8-rpi4.img
+# Pi 3 / 3B+ / Zero 2 W: kernel8.img      Pi 4 / 400 / CM4: kernel8-rpi4.img      Pi 5 / 500 / CM5: kernel_2712.img
 arm_64bit=1
 kernel_address=0x80000
 
@@ -37,6 +37,10 @@ kernel=kernel8.img
 kernel=kernel8-rpi4.img
 armstub=armstub8-rpi4.bin
 max_framebuffers=2
+
+# Pi 5: also the HDMI connector next to the USB-C power socket (the sound only comes out there)
+[pi5]
+kernel=kernel_2712.img
 
 [cm4]
 otg_mode=1

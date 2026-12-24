@@ -138,3 +138,19 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
      (en QEMU la Pi 4 no llega a la pantalla, asi que ahi no esta probado).
 - 24/12/2026: a Shaeon le va bien la prueba 2. Juntado en main como 1.0.2. Falta el temp.csv de una Pi con la medida de la copia, y la Pi 4.
 - La release 1.0.1 no llego a publicarse (24/12/2026, visto desde fuera): la 1.0.2 lleva tambien sus cambios.
+
+## Pi 5 (rama pi5, 24/12/2026): prueba 1 de la 1.0.3, SIN PROBAR EN PLACA
+- kernel_2712.img (build.sh 5). Su firmware no cambia de pagina ni amplia la imagen: lo hace el HVS (src/pi5plane.cpp y src/kms, de ZXMetalCircle/BMC64),
+  con cuatro paginas de 640x480 en RAM normal (los dibujantes limpian la cache, fb_publish). Si no se puede: una pagina, 1:1 en el centro.
+- Menu, Imagen: nitidez, pixeles iguales y 4:3/16:9 se aplican al momento en la Pi 5, con cualquier modo HDMI (CX16Display::SetPicture).
+- Sonido: solo por el HDMI 0. El CTS que pone Circle no vale: se calcula con los totales del modo y el refresco medido (src/pi5sound.cpp).
+- WiFi: mismo firmware 43455 con los nombres de la Pi 5. MIDI por GPIO14: UART 0 (el de por defecto es el conector de depuracion).
+- Para ver que pasa: x16/boot.txt (cada arranque) y x16/log.txt (a los 15 s).
+- Por saber: si el firmware hace caso a hdmi_group/hdmi_mode; varios nucleos con este emulador en la Pi 5; relojes y temperatura.
+- 24/12/2026, prueba 2 de la 1.0.3 (temp.csv y videos de Shaeon, Pi 3B+, con la prueba 1: la demo va mucho mejor):
+  - Chasquidos: cortes de 1 a 12 cada 10 s, sin cuadros tarde. El nucleo 3 esperaba el cambio de pagina (nucleo 0 ocupado 20-30 ms) con el sonido
+    parado. Ahora el sonido tiene su cola (x16core/sound_queue.c) y se atiende tambien mientras se dibuja o se espera. Reproducido y arreglado en el PC.
+  - Cursor loco: tras un error de disco, CMDR-DOS hace parpadear la luz, y la carga rapida se encendia y apagaba con ella. Ahora pide ademas que se lean sectores.
+  - La Pi 3B+ baja sola a 1200 MHz a los 60 C (0x80008 en temp.csv); se podria subir con temp_soft_limit=70 en config.txt (sin decidir).
+  - Falta: Pi 5 sin probar; la 1.0.2 (sin publicar) tiene los dos fallos: pasar los arreglos a main antes de publicar.
+- 24/12/2026: a Shaeon le va bien la prueba 2, tambien en una Pi 5. Junto con la 1.0.2 (que no se publica) sale como 1.0.3, con el modelo de la Pi en Inicio.

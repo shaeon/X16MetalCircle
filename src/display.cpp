@@ -13,6 +13,10 @@
 #include "idle.h"
 #include "framesync.h"
 #include "platform.h"
+#if RASPPI >= 5
+#include "pi5plane.h"
+#include <circle/memory.h>
+#endif
 #include <circle/synchronize.h>
 #include <circle/bcmpropertytags.h>
 #include <circle/logger.h>
@@ -21,7 +25,7 @@
 CX16Display *CX16Display::s_pThis = 0;
 
 CX16Display::CX16Display(unsigned nRenderers, boolean bIntScale, boolean bCombine)
-:	m_nRenderers(nRenderers),
+:	m_nRenderers(nRenderers), m_nRefreshNs(0),
 	m_nFbW(W), m_nFbH(H), m_nX(0), m_nY(0), m_nStep(H), m_bIntScale(bIntScale), m_bCombine(bCombine),
 	m_pFB(0), m_pBase(0), m_nPitch(0),
 	m_nComplete(0), m_nShown(0), m_bMenu(FALSE), m_pMenu(0),
@@ -48,8 +52,97 @@ boolean CX16Display::GetFrameBuffer(void)
 	return ok && m_nPitch >= (unsigned) m_nFbW * 2 && (u64) m_pFB->GetSize() >= (u64) m_nPitch * lines;
 }
 
+#if RASPPI >= 5
+boolean CX16Display::InitializePi5(void)
+{
+	CBcmPropertyTags Tags;
+	TPropertyTagDisplayDimensions Dim;
+	m_bIntScale = m_bCombine = FALSE;
+	m_bPlane = FALSE;
+	if (Tags.GetTag(PROPTAG_GET_DISPLAY_DIMENSIONS, &Dim, sizeof Dim) && Dim.nWidth >= W && Dim.nHeight >= H
+	    && Dim.nWidth <= 8192 && Dim.nHeight <= 8192) {
+		m_nFbW = (int) Dim.nWidth;
+		m_nFbH = (int) Dim.nHeight;
+	}
+	plat_boot_log("display %dx%d", m_nFbW, m_nFbH);
+	/* (the firmware can give something else than asked for) */
+	if (!GetFrameBuffer() || m_pFB->GetDepth() != 16 || m_pFB->GetWidth() != (u32) m_nFbW || m_pFB->GetHeight() != (u32) m_nFbH) {
+		delete m_pFB;
+		m_nFbW = W;
+		m_nFbH = H;
+		if (!GetFrameBuffer() || m_pFB->GetDepth() != 16) {
+			return FALSE;
+		}
+	}
+	memset(m_pBase, 0, (size_t) m_nPitch * m_nFbH);
+	m_pMenu = new u16[W * H];
+
+	/* four pages of ours, as wide in memory as the firmware's */
+	const size_t bytes = ((size_t) m_nPitch * H + 4095) & ~(size_t) 4095;
+	u8 *p = (u8 *) CMemorySystem::HeapAllocate(bytes * PAGES + 4096, HEAP_DMA30);
+	if (p) {
+		p = (u8 *) (((uintptr) p + 4095) & ~(uintptr) 4095);
+		memset(p, 0, bytes * PAGES);
+		fb_publish(p, bytes * PAGES);
+		asm volatile("dsb sy");
+		for (unsigned i = 0; i < PAGES; i++) m_pPage[i] = p + i * bytes;
+		m_bPlane = CPi5Plane::Get()->Take(m_pFB, W, H, PAGES, m_pPage);
+		plat_boot_log("display controller: %s", m_bPlane ? "ours" : CPi5Plane::Get()->GetError());
+	}
+	if (!m_bPlane) {
+		m_nX = (m_nFbW - W) / 2 & ~31;
+		m_nY = (m_nFbH - H) / 2;
+		for (unsigned i = 0; i < PAGES; i++) m_pPage[i] = m_pBase + (size_t) m_nY * m_nPitch + m_nX * 2;
+		CLogger::Get()->Write("display", LogWarning, "the display controller is not ours (%s): one page, not enlarged",
+		                      CPi5Plane::Get()->GetError());
+	}
+	m_nCopyUs[0] = m_nCopyUs[1] = TimeCopy();
+	return TRUE;
+}
+#endif
+
+void CX16Display::SetPicture(boolean bWide, boolean bSmooth, boolean bIntScale)
+{
+#if RASPPI >= 5
+	CPi5Plane *p = CPi5Plane::Get();
+	if (!m_bPlane) {
+		return;
+	}
+	const unsigned dw = p->GetHvs()->Width(), dh = p->GetHvs()->Height();
+	unsigned w = dw, h = dh;
+	if (bIntScale && dw >= W && dh >= H) {
+		const unsigned k = dw / W < dh / H ? dw / W : dh / H;
+		w = W * k;
+		h = H * k;
+	} else if (!bWide) {
+		if ((w = dh * 4 / 3 & ~1u) > dw) {
+			w = dw;
+			h = dw * 3 / 4 & ~1u;
+		}
+	}
+	const boolean ok = p->SetScale(W, H, (dw - w) / 2, (dh - h) / 2, w, h, !bSmooth);
+	plat_boot_log("picture: %ux%u in %ux%u, %s%s", w, h, dw, dh, bSmooth ? "smooth" : "sharp", ok ? "" : ": REFUSED");
+#else
+	(void) bWide; (void) bSmooth; (void) bIntScale;
+#endif
+}
+
+void CX16Display::FlipTo(unsigned page)
+{
+#if RASPPI >= 5
+	if (m_bPlane) {
+		CPi5Plane::Get()->Flip(page);
+	}
+#else
+	m_pFB->SetVirtualOffset(0, page * m_nStep);
+#endif
+}
+
 boolean CX16Display::Initialize(void)
 {
+#if RASPPI >= 5
+	return InitializePi5();
+#endif
 	if (m_bIntScale) {
 		/* the firmware enlarges the frame buffer to the display: make it the display's size
 		 * divided by a whole number */
@@ -106,6 +199,7 @@ unsigned CX16Display::TimeCopy(void)
 	u64 t = plat_micros();
 	for (unsigned y = 0; y < H; y++) {
 		fb_copy((u8 *) Row(0, y), (const u8 *) (m_pMenu + y * W), W * 2);
+		fb_publish((const void *) Row(0, y), W * 2);
 	}
 	asm volatile("dsb sy");
 	return (unsigned) (plat_micros() - t);
@@ -113,7 +207,11 @@ unsigned CX16Display::TimeCopy(void)
 
 volatile u16 *CX16Display::Row(unsigned page, int y) const
 {
+#if RASPPI >= 5
+	return (volatile u16 *) (m_pPage[page] + (size_t) y * m_nPitch);
+#else
 	return (volatile u16 *) (m_pBase + ((size_t) page * m_nStep + m_nY + y) * m_nPitch) + m_nX;
+#endif
 }
 
 u8 *CX16Display::AcquirePage(unsigned seq, unsigned *pitch)
@@ -165,7 +263,7 @@ void CX16Display::Poll(void)
 		}
 	}
 	if (show != m_nShown) {
-		m_pFB->SetVirtualOffset(0, ((show - 1) % PAGES) * m_nStep);
+		FlipTo((show - 1) % PAGES);
 		__atomic_store_n(&m_nShown, show, __ATOMIC_RELEASE);
 		x16_wake();                       /* a renderer may be waiting for the page */
 	}
@@ -181,6 +279,9 @@ boolean CX16Display::WaitVSync(void)
 		plat_relax();
 	}
 	return TRUE;
+#elif RASPPI >= 5
+	kms::Hvs *h = CPi5Plane::Get()->GetHvs();
+	return h && h->WaitForChange(h->FrameCount(), 100);
 #else
 	return m_pFB->WaitForVerticalSync();
 #endif
@@ -218,6 +319,7 @@ void CX16Display::SyncToDisplay(void)
 		}
 		unsigned k = (unsigned) ((t - t0 + med / 2) / med);  /* refreshes that really went by */
 		ns = (unsigned) ((t - t0) * 1000 / k);
+		m_nRefreshNs = ns;
 		ok = framesync_set(t, ns);
 	}
 	m_nSyncChecks = m_nSyncBad = 0;
@@ -259,7 +361,7 @@ void CX16Display::ShowMenu(boolean show)
 	m_bMenu = show;
 	if (!show) {                              /* (the first Present() shows the menu) */
 		unsigned c = m_nComplete;
-		m_pFB->SetVirtualOffset(0, (c ? ((c - 1) % PAGES) : 0) * m_nStep);
+		FlipTo(c ? (c - 1) % PAGES : 0);
 	}
 }
 
@@ -278,8 +380,10 @@ void CX16Display::Present(void)
 		volatile u64 *out = (volatile u64 *) Row(page, y);
 		const u64 *in = (const u64 *) (m_pMenu + W * y);
 		for (int i = 0; i < W / 4; i++) out[i] = in[i];
+		fb_publish((const void *) out, W * 2);
 	}
-	m_pFB->SetVirtualOffset(0, page * m_nStep);
+	asm volatile("dsb sy");
+	FlipTo(page);
 }
 
 /* the next character of a UTF-8 text, as Latin-1 (what the font has) */

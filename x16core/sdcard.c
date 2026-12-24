@@ -192,8 +192,11 @@ set_response_r7(void)
 }
 
 // Return length of reply
+uint32_t sdcard_blocks;                   /* [x16metal] read since the start */
+
 static int loadBlock(uint8_t *dest)
 {
+	sdcard_blocks++;
 	int response_length = 0;
 
 	dest[0] = 0xFE; // Data token for CMD17/18

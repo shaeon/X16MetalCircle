@@ -3,7 +3,7 @@
  *
  * The samples are made on the core of the last renderer (snd_*, in audio.c, vera_psg.c, vera_pcm.c,
  * ymglue.cpp and midicard.c), which gets every register write and the time that goes by from the
- * VERA journal. The machine core only keeps what a program can ask for, in sound_model.c: how full
+ * sound queue (sound_queue.h). The machine core only keeps what a program can ask for, in sound_model.c: how full
  * the PCM FIFO is, and the timers, the IRQ and the busy flag of the YM2151.
  *
  * License: GPL-3.0-or-later (part of X16MetalCircle)
@@ -16,7 +16,8 @@
 extern "C" {
 #endif
 
-/* machine core -> journal (machine.c) */
+/* machine core -> sound queue */
+void sound_journal_frame(void);                         /* the end of a frame, not in warp */
 void sound_journal_ym(uint8_t reg, uint8_t value);      /* a write that the chip accepted */
 void sound_journal_midi(unsigned uart, uint8_t byte);   /* for the synthesizer            */
 void sound_journal_midi_reset(void);

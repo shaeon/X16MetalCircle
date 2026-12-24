@@ -81,6 +81,7 @@ static uint32_t crc32_buf(const uint8_t *p, size_t n)
 	}
 	return ~c;
 }
+bool plat_frame_ready(unsigned seq) { (void)seq; return true; }
 uint8_t *plat_frame_acquire(unsigned seq, unsigned *pitch)
 {
 	*pitch = PG_W * 2;

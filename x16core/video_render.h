@@ -28,7 +28,6 @@ void     r_video_init_headless(void);
 const uint16_t *r_video_framebuffer(void);
 bool     r_video_frame_was_rendered(void);
 void     r_video_drop_next(void);
-void     vr_set_sound(bool on);
 extern bool r_warp_mode;
 extern uint8_t r_MHZ;
 /* The replica is built twice (the second object has every global symbol renamed
@@ -47,7 +46,6 @@ typedef struct {
 	bool     (*frame_was_rendered)(void);
 	void     (*set_midline)(bool on);       /* raster effects in the middle of a line */
 	void     (*drop_next)(void);            /* the next frame is followed, but not drawn */
-	void     (*set_sound)(bool on);         /* this replica also makes the sound (sound_model.h) */
 } vr_api_t;
 extern const vr_api_t vr_api;     /* replica A (renderer 0) */
 extern const vr_api_t c1_vr_api;  /* replica B (renderer 1) */

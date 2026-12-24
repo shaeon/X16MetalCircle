@@ -26,6 +26,19 @@ bool fbmem_combine(void *base, size_t bytes);
 void fbmem_core(void);
 
 
+#if defined(RASPPI) && RASPPI >= 5
+/* On the Pi 5 the pages are ordinary cached memory that the display controller reads: what was
+ * written has to leave the caches */
+static inline void fb_publish(const void *p, size_t n)
+{
+	for (uintptr_t a = (uintptr_t)p & ~63ul; a < (uintptr_t)p + n; a += 64) {
+		__asm__ volatile("dc cvac, %0" : : "r"(a) : "memory");
+	}
+}
+#else
+static inline void fb_publish(const void *p, size_t n) { (void)p; (void)n; }
+#endif
+
 /* The widest stores that are safe in device memory too, in case it could not be changed. dst, src and n are multiples of 8. */
 static inline void fb_copy(uint8_t *dst, const uint8_t *src, unsigned n)
 {

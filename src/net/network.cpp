@@ -78,6 +78,7 @@ boolean CNetworkManager::ModelHasWiFi(void)
 	switch (CMachineInfo::Get()->GetMachineModel()) {
 	case MachineModelZero2W: case MachineModel3B: case MachineModel3APlus: case MachineModel3BPlus:
 	case MachineModel4B: case MachineModel400: case MachineModelCM4:
+	case MachineModel5: case MachineModel500: case MachineModelCM5: case MachineModelCM5Lite:
 		return TRUE;
 	default:
 		return FALSE;

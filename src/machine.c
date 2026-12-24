@@ -37,6 +37,7 @@
 #include "rtc.h"
 #include "framesync.h"
 #include "sound_model.h"
+#include "sound_queue.h"
 #include "smc.h"
 #include "sdcard.h"
 #include "keyboard.h"
@@ -458,19 +459,6 @@ void vera_main_hook_write(uint8_t reg, uint8_t value)
 		vj_push_write(&g_prod, reg, value);
 	}
 }
-void sound_journal_ym(uint8_t reg, uint8_t value)
-{
-	if (g_have_renderers) {
-		vj_push(&g_prod, VJ_YM | (uint32_t)reg << 4 | (uint32_t)value << 12, 0);
-	}
-}
-void sound_journal_midi(unsigned uart, uint8_t byte)
-{
-	if (g_have_renderers) {
-		vj_push(&g_prod, VJ_MIDI | uart << 4 | (uint32_t)byte << 12, 0);
-	}
-}
-void sound_journal_midi_reset(void) { sound_journal_midi(63, 0); }
 void vera_main_hook_read(uint8_t reg)
 {
 	if (g_have_renderers) {
@@ -714,7 +702,14 @@ bool machine_at_prompt(void) { return g_at_prompt; }
 static void update_warp(void)
 {
 	g_at_prompt = warp_allowed();
-	bool auto_w = g_fast_load && activity_led && warp_allowed();
+	/* The LED alone is not enough: after an error, CMDR-DOS makes it blink until the next command */
+	static uint32_t blocks;
+	static uint64_t last;
+	if (blocks != sdcard_blocks) {
+		blocks = sdcard_blocks;
+		last = g_frames;
+	}
+	bool auto_w = g_fast_load && activity_led && g_frames - last < 10 && warp_allowed();
 	bool want = g_user_warp || auto_w;
 	g_auto_warp = auto_w;
 	g_activity = activity_led != 0;
@@ -758,6 +753,7 @@ static bool frame_boundary(void)
 		drop_if_behind();
 	}
 	if (!warp_mode) {
+		sound_journal_frame();
 		uint64_t now = plat_micros();
 		if (g_work_t0 && now - g_work_t0 < 1000000) {
 			__atomic_fetch_add(&g_work_us, (uint32_t)(now - g_work_t0), __ATOMIC_RELAXED);
@@ -857,6 +853,7 @@ void machine_init(const machine_config_t *c)
 		} else {
 			vj_ring_init(g_ring, c->renderers);
 			vj_producer_init(&g_prod, g_ring);
+			sound_queue_enable(true);
 		}
 	}
 	plat_card_hooks(card_changed, machine_flush_disk);

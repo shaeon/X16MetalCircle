@@ -2,7 +2,7 @@
 
 [*Leer en español*](README_es.md)
 
-Bare-metal **Commander X16** emulator for the Raspberry Pi 3 and 4: a port of the [X16Community x16-emulator](https://github.com/X16Community/x16-emulator) on top of Rene Stange's [Circle](https://github.com/rsta2/circle) library, in the style of [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle).
+Bare-metal **Commander X16** emulator for the Raspberry Pi 3, 4 and 5: a port of the [X16Community x16-emulator](https://github.com/X16Community/x16-emulator) on top of Rene Stange's [Circle](https://github.com/rsta2/circle) library, in the style of [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle).
 
 It does not need Linux: the Pi boots straight into the emulator from the SD card.
 
@@ -10,7 +10,7 @@ First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Telegram group**: questions, tests and news at <https://t.me/x16MetalCircle>
 
-> **Version 1.0.2 (December 2026).** Tested on a Raspberry Pi 3. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
+> **Version 1.0.3 (December 2026).** Tested on a Raspberry Pi 3 and a Raspberry Pi 5. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
 
 ## Thanks
 
@@ -38,7 +38,7 @@ The credits and the licence can also be seen in the emulator itself: F12, System
 - **Machine**: up to 2 MB of banked RAM, 65C02 or 65C816, `.crt` cartridges with their NVRAM, the clock and its NVRAM, and the YM2151 interrupt.
 - **Programs**: `.prg` files loaded straight from the menu, and fast loading from BASIC.
 - **Picture**: 640×480 at 60 Hz (4:3 or 16:9), or the TV and monitor modes up to 1080p, with a sharp, soft or very soft picture, equal pixels and scan lines. If the new mode cannot be seen, the old one comes back by itself after 15 seconds. The X16 can follow the display's refresh (up to 0.8 % faster) so that motion is smooth, or keep its exact speed.
-- **Sound** through HDMI (as it comes) or the 3.5 mm jack, with volume.
+- **Sound** through HDMI (as it comes) or the 3.5 mm jack (the Pi 5 has none), with volume.
 - **Keyboard, mouse and four USB gamepads**, each one on the port you choose, with a button test and reassignment. On the Logitech K400 Plus, F1-F12 can work without the Fn key (Machine page).
 - **Network** by cable or 2.4 GHz WiFi: it sets the X16's clock, and has a **web page** (`http://x16metalcircle.local/`, or the address in the menu):
   - **files**: upload (showing how much is done and left, or by dropping them), download, rename, copy, move, replace and delete, make folders and edit texts. Clicking a `.img`, `.prg` or `.crt` opens it in the X16;
@@ -58,12 +58,13 @@ The credits and the licence can also be seen in the emulator itself: F12, System
 3. Copy the **X16 ROM** as `x16/rom.bin`. It is **not included**: it is the `rom.bin` that comes with [x16-emulator's releases](https://github.com/X16Community/x16-emulator/releases) (tested with R49).
 4. Copy your disk images and programs anywhere on the card, and choose them with F12.
 
-On the Pi 4, use the HDMI connector next to the power socket.
+On the Pi 4 and the Pi 5, use the HDMI connector next to the power socket. On the Pi 5, the sound only comes out there.
 
 | Board | File |
 |---|---|
 | Pi 3, 3B+, Zero 2 W | `kernel8.img` |
 | Pi 4, 400 | `kernel8-rpi4.img` |
+| Pi 5, 500 | `kernel_2712.img` |
 
 The same card works in all of them.
 
@@ -88,7 +89,7 @@ wpa_supplicant.conf  your WiFi networks (written by the menu)
 With `aarch64-none-elf` GCC (13 to 15), git, make and network access the first time:
 
 ```
-./build.sh        # Pi 3 and Pi 4
+./build.sh        # Pi 3, Pi 4 and Pi 5
 ./build.sh 4      # only the Pi 4
 ```
 
@@ -127,6 +128,7 @@ This program is free software: you can redistribute it and/or modify it under th
 Third-party code keeps its own copyright notices and licenses:
 
 - x16-emulator: BSD 2-Clause ([`x16core/LICENSE.x16emu`](x16core/LICENSE.x16emu)).
+- `src/kms`, the display controller of the Pi 5: from BMC64 (Randy Rossi, <https://github.com/randyrossi/bmc64>), written by aminch for BMA800XL, GPL 3, by way of ZXMetalCircle.
 - ymfm: BSD 3-Clause ([`x16core/ymfm/LICENSE`](x16core/ymfm/LICENSE)).
 - TinySoundFont: MIT ([`x16core/tsf/LICENSE`](x16core/tsf/LICENSE)).
 - Mbed TLS: Apache 2.0 or GPL v2 or later ([`third_party/mbedtls/LICENSE`](third_party/mbedtls/LICENSE)). The root certificates (`boot/certs/cacert.pem`) are Mozilla's: MPL 2.0.

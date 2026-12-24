@@ -16,7 +16,9 @@ Files not listed are byte-identical to x16-emulator `15ebcbb`. The port scripts 
 The machine core keeps the real VERA state (registers, IRQs, sprite collisions). Every VERA bus write, every side-effecting read
 and every batched time step is appended to a lock-free ring (`src/vera_journal.h`). Each renderer core runs an identical replica
 (`x16core/video_render.c`, the second renderer is a symbol-renamed copy: `tools/dup_replica.sh`) and renders its bands of 8 lines (`vr_band_is_mine`, 5 of every 8 for the first one).
-The second one also makes the sound: the machine core keeps only what a program can read (`x16core/sound_model.c`).
+The core of the second one also makes the sound: the machine core keeps only what a program can read (`x16core/sound_model.c`) and
+sends the time and the writes to the chips through a queue of their own (`x16core/sound_queue.c`), which is emptied also while drawing
+or waiting for the screen.
 If they fall more than two frames behind, the next frame is not drawn (`VJ_DROP`), so that the X16 and its sound keep their speed.
 Because the replicas execute exactly the same operations in the same order, raster effects are reproduced. Pages are shown only when
 both renderers released them (`src/display.cpp`), so there is no tearing.
@@ -29,6 +31,11 @@ in `machine.c`: end of a line, VIA timers, sound) or before an access to them. W
 ## Frame buffer memory
 Circle maps it as device memory. `src/fbmem.c` changes its pages to normal non-cacheable, so that stores are joined in bursts
 (`fb_fast=0` in `x16.cfg` leaves it as it was). The heading of `x16/temp.csv` has the time to copy a frame both ways.
+
+## Raspberry Pi 5
+The firmware neither enlarges the frame buffer nor flips its pages: the display controller does it with a list of ours (`src/pi5plane.cpp`,
+`src/kms`), on four 640x480 pages in cached memory, cleaned line by line (`fb_publish`). `src/pi5sound.cpp` corrects the clock of the HDMI
+sound. Each start leaves `x16/boot.txt` and, 15 s later, `x16/log.txt`.
 
 ## Cores and SD access
 FatFs is not re-entrant, so only core 0 touches the SD card. The machine core asks for data through memory hand-over

@@ -14,9 +14,7 @@
 #include "platform.h"
 #include "idle.h"
 #include "video_render.h"
-#include "sound_model.h"
-#include "framesync.h"
-#include "audio.h"
+#include "sound_queue.h"
 
 #define W 640
 #define H 480
@@ -33,6 +31,7 @@ static void copy_dim(uint8_t *dst, const uint16_t *src, unsigned level)
 		line[i] = level == 1 ? p - ((p >> 2) & 0x39E739E739E739E7ull) : (p >> 1) & 0x7BEF7BEF7BEF7BEFull;
 	}
 	fb_copy(dst, (const uint8_t *)line, W * 2);
+	fb_publish(dst, W * 2);
 }
 
 /* 1:1 copy of the lines this renderer owns (1280 bytes per line, RGB565). */
@@ -50,6 +49,7 @@ static void copy_bands_1to1(const uint16_t *src, uint8_t *dst, unsigned pitch,
 				continue;
 			}
 			fb_copy(dst + (size_t)y * pitch, (const uint8_t *)(src + (size_t)y * W), W * 2);
+			fb_publish(dst + (size_t)y * pitch, W * 2);
 		}
 	}
 }
@@ -78,23 +78,18 @@ static void add_idle(unsigned index, uint64_t us)
 }
 
 /* the time goes on; at the end of a frame, its lines go to the screen's page */
-static bool g_warp;                       /* sound core only */
-
 static void step(const vr_api_t *v, unsigned index, unsigned count, uint8_t mhz, uint32_t clocks, unsigned *seq)
 {
 	const bool new_frame = v->step((float)mhz, (float)clocks, false);
-	if (index == count - 1) {         /* the last one makes the sound; before waiting for the screen */
-		snd_step((int)clocks);
-		if (new_frame && !g_warp) {
-			audio_set_speed((uint32_t)((uint64_t)FS_FREE_NS * 100000 / framesync_period_ns()));
-			audio_servo();
-		}
-	}
 	if (!new_frame || !v->frame_was_rendered()) {
 		return;
 	}
 	unsigned pitch = 0;
 	uint64_t t0 = plat_micros();
+	for (unsigned spins = 0; !plat_frame_ready(*seq);) {     /* waiting for the screen to flip */
+		if (index == count - 1) sound_pump();
+		x16_wait(&spins);
+	}
 	uint8_t *dst = plat_frame_acquire(*seq, &pitch);
 	add_idle(index, plat_micros() - t0);
 	if (dst) {
@@ -118,7 +113,7 @@ void render_core_run(unsigned index, unsigned count)
 		return;
 	}
 	v->configure(index, count, BAND);
-	v->set_sound(index == count - 1);
+	const bool sound = index == count - 1;    /* the last one also makes the sound */
 	v->init_headless();
 	v->reset();
 
@@ -133,6 +128,7 @@ void render_core_run(unsigned index, unsigned count)
 		if (!vj_pop(&cons, &ev)) {
 			uint64_t t0 = plat_micros();
 			do {
+				if (sound) sound_pump();
 				x16_wait(&idle);   /* nothing to replay: sleep instead of spinning */
 				uint64_t t = plat_micros();
 				if (t - t0 > 2000) {   /* long wait (menu open): report it as it goes */
@@ -142,6 +138,9 @@ void render_core_run(unsigned index, unsigned count)
 			} while (!vj_pop(&cons, &ev));
 			add_idle(index, plat_micros() - t0);
 			idle = 0;
+		}
+		if (sound) {
+			sound_pump();
 		}
 		switch (VJ_TYPE(ev.w)) {
 		case VJ_STEP:
@@ -170,19 +169,6 @@ void render_core_run(unsigned index, unsigned count)
 		case VJ_WARP:
 			v->set_midline(g_midline);
 			v->set_warp(ev.x != 0);
-			if (index == count - 1) g_warp = ev.x != 0;
-			break;
-		case VJ_YM:
-			if (index == count - 1) {
-				snd_render();             /* up to now with the old value */
-				snd_ym_write((uint8_t)(ev.w >> 4), (uint8_t)(ev.w >> 12));
-			}
-			break;
-		case VJ_MIDI:
-			if (index == count - 1) {
-				if (VJ_REG(ev.w) == 63) snd_midi_reset();
-				else snd_midi_byte(VJ_REG(ev.w), (uint8_t)(ev.w >> 12));
-			}
 			break;
 		case VJ_DROP:
 			v->drop_next();

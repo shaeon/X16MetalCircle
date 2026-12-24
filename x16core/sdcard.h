@@ -8,6 +8,7 @@
 #include <SDL.h>
 
 extern bool sdcard_attached;
+extern uint32_t sdcard_blocks;
 void sdcard_set_path(char const *path);
 bool sdcard_path_is_set();
 void sdcard_attach();

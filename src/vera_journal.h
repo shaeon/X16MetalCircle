@@ -43,8 +43,6 @@ enum {
 	VJ_QUIT  = 7,  /* consumers return                                       */
 	VJ_DROP  = 8,  /* the next frame is not drawn (the renderers are behind)  */
 	/* for the sound core only */
-	VJ_YM    = 9,  /* w: register (bits 4-11), value (bits 12-19)             */
-	VJ_MIDI  = 10  /* w: UART (bits 4-9), byte (bits 12-19); UART 63 = reset  */
 };
 
 typedef struct {

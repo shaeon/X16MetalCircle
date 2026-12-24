@@ -392,6 +392,8 @@ void plat_free_big(void *p)
 }
 
 /* ---- frame pages (see display.cpp) ---- */
+bool plat_frame_ready(unsigned seq) { return CX16Display::Get()->PageReady(seq); }
+
 uint8_t *plat_frame_acquire(unsigned seq, unsigned *pitch)
 {
 	return CX16Display::Get()->AcquirePage(seq, pitch);

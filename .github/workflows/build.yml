@@ -1,4 +1,4 @@
-# Compila X16MetalCircle en GitHub: pruebas en el PC, los dos kernels y la tarjeta SD.
+# Compila X16MetalCircle en GitHub: pruebas en el PC, los tres kernels y la tarjeta SD.
 #
 # - En cada push a main, en los pull requests y a mano (Actions > Build > Run
 #   workflow): deja la tarjeta en "Artifacts" del run.
@@ -45,7 +45,7 @@ jobs:
       - name: Compilar los kernels y la tarjeta
         run: |
           ./build.sh
-          test -s sdcard/kernel8.img && test -s sdcard/kernel8-rpi4.img && test -s sdcard/start.elf && test -s sdcard/start4.elf
+          test -s sdcard/kernel8.img && test -s sdcard/kernel8-rpi4.img && test -s sdcard/kernel_2712.img && test -s sdcard/bcm2712-rpi-5-b.dtb && test -s sdcard/overlays/bcm2712d0.dtbo && test -s sdcard/start.elf && test -s sdcard/start4.elf
           cp LICENSE LEEME.txt sdcard/
 
       # El nombre del zip es el que busca la actualización (src/update/updater.cpp)

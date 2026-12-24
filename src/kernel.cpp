@@ -19,6 +19,7 @@
 #include "net/logring.h"
 #include "net/netstats.h"
 #include "lang.h"
+#include "pi5sound.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -50,7 +51,9 @@ extern const unsigned char x16_rom_end[];
 
 void CX16Cores::Run(unsigned nCore)
 {
+#if RASPPI < 5
 	fbmem_core();
+#endif
 	x16_core_selftest(nCore);       /* is WFE sleeping safe? waits for core 0's verdict */
 	switch (nCore) {
 	case 1: machine_run(); break;
@@ -128,7 +131,11 @@ bool CKernel::Initialize(void)
 	}
 	/* the serial port on GPIO14: the log, or MIDI */
 	if (m_Settings.midi_addr && m_Settings.midi_out == MIDI_TO_GPIO14) {
+#if RASPPI >= 5
+		m_pSerial = new CSerialDevice(&mInterrupt, FALSE, 0);     /* (without a number, the debug connector) */
+#else
 		m_pSerial = new CSerialDevice(&mInterrupt);
+#endif
 		if (!m_pSerial->Initialize(31250)) return false;
 		m_LogOut.SetTarget(&mNullDevice);
 	} else {
@@ -138,6 +145,16 @@ bool CKernel::Initialize(void)
 	}
 	if (!sd) {
 		m_Logger.Write("X16MetalCircle", LogError, "cannot mount the SD card");
+#if RASPPI >= 5
+		CX16Display *d = new CX16Display(2);              /* say so, at least */
+		if (d->Initialize()) {
+			d->SetPicture(FALSE, FALSE, FALSE);
+			d->Clear(0xFF300000);
+			d->Text(24, 24, "X16MetalCircle " X16METAL_VERSION, 0xFFFFFFFF, 0xFF300000, 2);
+			d->Text(24, 64, "The SD card cannot be read / No se puede leer la tarjeta SD", 0xFFFFFFFF, 0xFF300000);
+			d->Present();
+		}
+#endif
 		return false;
 	}
 	if (!m_Console.Initialize())         return false;
@@ -372,6 +389,16 @@ void CKernel::Housekeeping(void)
 	int n = m_Logger.Read(text, sizeof text, TRUE);
 	if (n > 0) LogRing()->Append(text, (unsigned) n);
 	CNetStats::s_Frames.nFrames = m_pDisplay->Completed();
+#if RASPPI >= 5
+	if (m_pHDMI) Pi5SoundClock(m_pDisplay->RefreshNs(), X16_HDMI_RATE);
+	if (m_nSeconds == 15 && !plat_card_lent()) {     /* Circle's own log, to see what happened without a serial cable */
+		static char all[32768];
+		uint64_t next;
+		bool lost;
+		unsigned k = LogRing()->Read(0, all, sizeof all, &next, &lost);
+		plat_fsave("SD:/x16/log.txt", all, k);
+	}
+#endif
 	/* the settings that the X16 keeps itself (F9, screen mode...): two seconds after the last change */
 	if (machine_take_nvram(m_NVRAM)) {
 		m_nNVRAMAge = 1;
@@ -407,6 +434,12 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		m_Logger.Write("X16MetalCircle", LogNotice, "config.txt updated, rebooting");
 		return ShutdownReboot;
 	}
+#if RASPPI >= 5
+	if (!trying) {                                   /* the Pi 5 is new here: x16/boot.txt says how far it got */
+		plat_boot_log_start(true);
+		plat_boot_log("--- X16MetalCircle " X16METAL_VERSION ", %s", CMachineInfo::Get()->GetMachineName());
+	}
+#endif
 	if (trying) {
 		mark.tries++;
 		HdmiMarkWrite(&mark);
@@ -422,6 +455,7 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		Fatal("frame buffer init failed");
 		return ShutdownHalt;
 	}
+	m_pDisplay->SetPicture(m_Settings.video_mode, m_Settings.sharp != 0, m_Settings.int_scale);
 	plat_boot_log("display ready");
 	CX16Display *d = m_pDisplay;
 	m_nBootMode = m_Settings.hdmi_mode;
@@ -512,8 +546,12 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		if (m_pHDMI->Start()) {
 			m_Logger.Write("X16MetalCircle", LogNotice, "HDMI audio started");
 		} else {
+#if RASPPI >= 5
+			m_Logger.Write("X16MetalCircle", LogWarning, "HDMI audio failed to start");     /* (no jack to go to) */
+#else
 			m_Logger.Write("X16MetalCircle", LogWarning, "HDMI audio failed to start, using the 3.5 mm jack");
 			pwm = true;                  /* audio rate differs; the jack still works at 48000 Hz */
+#endif
 		}
 	}
 	if (pwm) {
@@ -530,6 +568,15 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 		plat_boot_log("measuring the refresh");
 		d->SyncToDisplay();
 	}
+#if RASPPI >= 5
+	else {
+		d->SyncToDisplay();                  /* the clock of the sound comes from it */
+		d->SyncOff();
+	}
+	plat_boot_log("HDMI %d, refresh %u ns", Pi5OnHDMI1() ? 1 : 0, d->RefreshNs());
+	if (Pi5OnHDMI1()) m_Logger.Write("X16MetalCircle", LogWarning, "the display is on HDMI 1: the sound only comes out of HDMI 0");
+	Pi5SoundClock(d->RefreshNs(), X16_HDMI_RATE);
+#endif
 	plat_boot_log("refresh %u us; clock", (unsigned) (framesync_period_ns() / 1000));
 	governor_init(&m_Governor, m_Throttle.GetMinClockRate() / 1000000, m_Throttle.GetMaxClockRate() / 1000000);
 	SetClock(m_Governor.cur);
@@ -548,6 +595,10 @@ CStdlibApp::TShutdownMode CKernel::Run(void)
 	} else if (m_Update.GetUnfinished()[0]) {
 		m_pMenu->UpdateUnfinished();
 	}
+#if RASPPI >= 5
+	plat_boot_log("running");
+	plat_boot_log_end();
+#endif
 	unsigned tickPoll = CTimer::Get()->GetTicks(), tickAspect = tickPoll;
 	m_nTickLoad = m_nTickTherm = m_nTickLog = tickPoll;
 	u64 nPassStart = plat_micros();

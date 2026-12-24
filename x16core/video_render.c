@@ -45,27 +45,24 @@ unsigned vr_count(void) { return r_vr_count; }
 unsigned vr_index(void) { return r_vr_index; }
 
 /* ---- stand-ins -------------------------------------------------------- */
-/* the sound: only the replica that has been given the functions makes it */
-#include "sound_model.h"
-static _Bool vr_sound;
-void    vr_set_sound(_Bool on) { vr_sound = on; }
-void    r_pcm_reset(void) { if (vr_sound) snd_pcm_reset(); }
-void    r_pcm_write_ctrl(uint8_t v) { if (vr_sound) snd_pcm_write_ctrl(v); }
+/* the sound goes its own way (sound_queue.h) */
+void    r_pcm_reset(void) {}
+void    r_pcm_write_ctrl(uint8_t v) { (void)v; }
 uint8_t r_pcm_read_ctrl(void) { return 0; }
-void    r_pcm_write_rate(uint8_t v) { if (vr_sound) snd_pcm_write_rate(v); }
+void    r_pcm_write_rate(uint8_t v) { (void)v; }
 uint8_t r_pcm_read_rate(void) { return 0; }
-void    r_pcm_write_fifo(uint8_t v) { if (vr_sound) snd_pcm_write_fifo(v); }
+void    r_pcm_write_fifo(uint8_t v) { (void)v; }
 bool    r_pcm_is_fifo_almost_empty(void) { return false; }
-void    r_psg_reset(void) { if (vr_sound) snd_psg_reset(); }
-void    r_psg_writereg(uint8_t r, uint8_t v) { if (vr_sound) snd_psg_writereg(r, v); }
+void    r_psg_reset(void) {}
+void    r_psg_writereg(uint8_t r, uint8_t v) { (void)r; (void)v; }
 uint8_t r_vera_spi_read(uint8_t a) { (void)a; return 0; }
 void    r_vera_spi_write(uint8_t a, uint8_t v) { (void)a; (void)v; }
-void    r_audio_render(void) { if (vr_sound) snd_render(); }
+void    r_audio_render(void) {}
 
 /* function table so the renderer loop can drive either copy of the replica */
 #include "video_render.h"
 const vr_api_t vr_api = {
 	vr_configure, vr_set_mhz, vr_set_warp, r_video_init_headless, r_video_reset,
 	r_video_write, r_video_read, r_video_step, r_video_framebuffer,
-	r_video_frame_was_rendered, vr_set_midline, r_video_drop_next, vr_set_sound,
+	r_video_frame_was_rendered, vr_set_midline, r_video_drop_next,
 };

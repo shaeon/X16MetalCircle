@@ -2,7 +2,7 @@
 
 [*Read in English*](README.md)
 
-Emulador bare-metal del **Commander X16** para Raspberry Pi 3 y 4: un port de [x16-emulator, de la X16Community](https://github.com/X16Community/x16-emulator), sobre la librería [Circle](https://github.com/rsta2/circle) de Rene Stange, al estilo de [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle).
+Emulador bare-metal del **Commander X16** para Raspberry Pi 3, 4 y 5: un port de [x16-emulator, de la X16Community](https://github.com/X16Community/x16-emulator), sobre la librería [Circle](https://github.com/rsta2/circle) de Rene Stange, al estilo de [ZXMetalCircle](https://github.com/shaeon/ZXMetalCircle).
 
 No necesita Linux: la Pi arranca directamente en el emulador desde la tarjeta SD.
 
@@ -10,7 +10,7 @@ Port inicial a la Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Grupo de Telegram**: dudas, pruebas y novedades en <https://t.me/x16MetalCircle>
 
-> **Versión 1.0.2 (diciembre de 2026).** Probada en una Raspberry Pi 3. La WiFi, la Pi 4, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
+> **Versión 1.0.3 (diciembre de 2026).** Probada en una Raspberry Pi 3 y en una Raspberry Pi 5. La WiFi, la Pi 4, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
 
 ## Agradecimientos
 
@@ -38,7 +38,7 @@ Los créditos y la licencia también se ven en el propio emulador: F12, Sistema,
 - **Máquina**: hasta 2 MB de RAM por bancos, 65C02 o 65C816, cartuchos `.crt` con su NVRAM, el reloj con la suya y la interrupción del YM2151.
 - **Programas**: ficheros `.prg` cargados desde el menú, y carga rápida desde BASIC.
 - **Imagen**: 640×480 a 60 Hz (4:3 o 16:9), o los modos de tele y de monitor hasta 1080p, con la imagen nítida, suave o muy suave, píxeles iguales y líneas de barrido. Si el modo nuevo no se ve, a los 15 segundos vuelve solo el de antes. El X16 puede seguir el refresco de la pantalla (hasta un 0,8 % más rápido) para que el movimiento sea suave, o ir a su velocidad exacta.
-- **Sonido** por HDMI (como viene) o por la salida de 3,5 mm, con volumen.
+- **Sonido** por HDMI (como viene) o por la salida de 3,5 mm (la Pi 5 no tiene), con volumen.
 - **Teclado, ratón y cuatro mandos USB**, cada uno en el puerto que elijas, con prueba y asignación de botones. En el Logitech K400 Plus, F1-F12 pueden ir sin la tecla Fn (página Máquina).
 - **Red** por cable o WiFi de 2,4 GHz: pone en hora el X16 y tiene una **página web** (`http://x16metalcircle.local/`, o la dirección que sale en el menú):
   - **ficheros**: subir (con lo que lleva y lo que falta, o arrastrándolos), bajar, renombrar, copiar, mover, sustituir y borrar, crear carpetas y editar textos. Al pulsar un `.img`, `.prg` o `.crt` se abre en el X16;
@@ -58,12 +58,13 @@ Los créditos y la licencia también se ven en el propio emulador: F12, Sistema,
 3. Copia la **ROM del X16** como `x16/rom.bin`. **No va incluida**: es el `rom.bin` que viene con [las versiones de x16-emulator](https://github.com/X16Community/x16-emulator/releases) (probado con la R49).
 4. Copia tus imágenes de disco y programas donde quieras de la tarjeta, y elígelos con F12.
 
-En la Pi 4, usa el HDMI que está junto a la alimentación.
+En la Pi 4 y la Pi 5, usa el HDMI que está junto a la alimentación. En la Pi 5, el sonido solo sale por ahí.
 
 | Placa | Fichero |
 |---|---|
 | Pi 3, 3B+, Zero 2 W | `kernel8.img` |
 | Pi 4, 400 | `kernel8-rpi4.img` |
+| Pi 5, 500 | `kernel_2712.img` |
 
 La misma tarjeta sirve para todas.
 
@@ -88,7 +89,7 @@ wpa_supplicant.conf  tus redes WiFi (las escribe el menú)
 Con GCC para `aarch64-none-elf` (del 13 al 15), git, make y conexión a internet la primera vez:
 
 ```
-./build.sh        # Pi 3 y Pi 4
+./build.sh        # Pi 3, Pi 4 y Pi 5
 ./build.sh 4      # solo la Pi 4
 ```
 
