@@ -159,3 +159,6 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
   - Desenchufar cualquier USB en Pi 3 y Zero 2 W: tools/circle/dwhci_zxmc_unplug.patch, que aplica build.sh.
   - Probado en QEMU con un receptor simulado (usb-redir), antes y despues. Falta: el receptor de verdad en Pi 3 y Pi 4 (Shaeon).
   - Al publicar: quitar "prueba 1", y README, README_es, LEEME.txt y notas a la 1.0.4.
+  - build.sh: las opciones de FatFs se cambian antes de compilar newlib. Al reves, FIL media 568 bytes en newlib y 576 en FatFs, y todo kernel compilado
+    desde cero (los zips 1.0 y 1.0.3 de GitHub) se paraba al abrir el primer fichero (io.cpp 529, "mFilename"). Las carpetas build de antes se rehacen solas.
+  - tests/qemu/boot.sh: la Action arranca el kernel de la Pi 3 en QEMU, con una ROM minima propia, y falla si se para.

@@ -3,20 +3,13 @@
 # patch_circle.sh <Circle folder> - builds Circle's WiFi driver and wpa_supplicant
 # with the improvements made for ZXMetalCircle (by Shaeon, GPL-3.0-or-later): state of
 # the connection, list of networks, time limits for the chip and tolerant DHCP.
-# FatFs with fast seek and UTF-8 names. Can be run again: it only does what is missing.
+# (The options of FatFs are set in build.sh, before newlib.) Can be run again: it only does what is missing.
 #
 set -e
 C="$1"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 JOBS="${JOBS:-$(nproc)}"
 
-if ! grep -q "define FF_LFN_UNICODE.2" "$C/addon/fatfs/ffconf.h"; then
-	sed -i -e 's/#define FF_USE_FASTSEEK\t0/#define FF_USE_FASTSEEK\t1/' \
-	       -e 's/#define FF_LFN_UNICODE\t0/#define FF_LFN_UNICODE\t2/' \
-	       -e 's/#define FF_STRF_ENCODE\t0/#define FF_STRF_ENCODE\t3/' "$C/addon/fatfs/ffconf.h"
-	rm -f "$C"/addon/fatfs/*.o "$C"/addon/fatfs/*.a
-	make -C "$C/addon/fatfs" -j"$JOBS" > /dev/null
-fi
 # Pantalla Sistema: el nombre de la red WiFi y su señal. Se añaden dos
 # funciones al controlador de la WiFi de Circle (tools/circle/ether4330_zxmc.c)
 # y una línea que guarda su controlador al crearlo.

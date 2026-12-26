@@ -48,8 +48,17 @@ OUT="$ROOT/sdcard"; mkdir -p "$OUT/x16"
 for R in $TARGETS; do
 	case "$R" in 3) KERNEL=kernel8.img;; 4) KERNEL=kernel8-rpi4.img;; 5) KERNEL=kernel_2712.img;; *) echo "Unknown target $R (3, 4 or 5)"; exit 1;; esac
 	S="$WORK/r$R"; C="$S/libs/circle"
-	if [ ! -f "$S/.done" ]; then
+	# (.done2: folders built with the first order, FatFs after newlib, are made again)
+	if [ ! -f "$S/.done2" ]; then
 		rm -rf "$S"; cp -a "$SRC" "$S"
+		# FatFs with fast seek and UTF-8 names. Before anything is compiled: newlib keeps FatFs's
+		# file structure inside its own, and with another size every fopen() ends in an assertion
+		FFC="$C/addon/fatfs/ffconf.h"
+		sed -i -e 's/#define FF_USE_FASTSEEK\t0/#define FF_USE_FASTSEEK\t1/' \
+		       -e 's/#define FF_LFN_UNICODE\t0/#define FF_LFN_UNICODE\t2/' \
+		       -e 's/#define FF_STRF_ENCODE\t0/#define FF_STRF_ENCODE\t3/' "$FFC"
+		[ "$(grep -c "define FF_USE_FASTSEEK.1\|define FF_LFN_UNICODE.2\|define FF_STRF_ENCODE.3" "$FFC")" = 3 ] ||
+			{ echo "The options of FatFs could not be changed (ffconf.h)"; exit 1; }
 		# multi-core; heap buckets so freed big blocks are reused; USB FIQ on the Pi 3 only
 		OPT="-o ARM_ALLOW_MULTI_CORE -o HEAP_BLOCK_BUCKET_SIZES=0x40,0x400,0x1000,0x4000,0x10000,0x40000,0x80000,0x100000,0x200000,0x400000,0x800000,0x1000000,0x2000000"
 		[ "$R" = 3 ] && OPT="$OPT -o USE_USB_FIQ"
@@ -60,7 +69,7 @@ for R in $TARGETS; do
 		for D in lib lib/usb lib/input lib/fs lib/sound lib/sched lib/net addon/SDCard addon/fatfs addon/qemu; do
 			make -C "$C/$D" EXTRAINCLUDE="$HDRS" -j"$JOBS" >> "$S/circle.log" 2>&1 || { tail -40 "$S/circle.log"; exit 1; }
 		done
-		touch "$S/.done"
+		touch "$S/.done2"
 	fi
 	JOBS="$JOBS" "$ROOT/tools/circle/patch_circle.sh" "$C" >> "$S/circle.log" 2>&1 || { tail -40 "$S/circle.log"; exit 1; }
 	# Unplugging a USB device on the Pi 3 and Zero 2 W (Circle 51.1), from ZXMetalCircle: with a transfer

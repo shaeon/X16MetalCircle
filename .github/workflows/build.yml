@@ -29,7 +29,7 @@ jobs:
       - name: Paquetes
         run: |
           sudo apt-get update
-          sudo apt-get install -y mtools dosfstools texinfo bison flex
+          sudo apt-get install -y mtools dosfstools texinfo bison flex qemu-system-arm
 
       - name: Pruebas en el PC
         run: |
@@ -47,6 +47,10 @@ jobs:
           ./build.sh
           test -s sdcard/kernel8.img && test -s sdcard/kernel8-rpi4.img && test -s sdcard/kernel_2712.img && test -s sdcard/bcm2712-rpi-5-b.dtb && test -s sdcard/overlays/bcm2712d0.dtbo && test -s sdcard/start.elf && test -s sdcard/start4.elf
           cp LICENSE LEEME.txt sdcard/
+
+      # Que compile no quiere decir que arranque: la 1.0 y la 1.0.3 de aqui no arrancaban
+      - name: Arrancar el kernel de la Pi 3 en QEMU
+        run: bash tests/qemu/boot.sh sdcard
 
       # El nombre del zip es el que busca la actualización (src/update/updater.cpp)
       - name: Zip de la tarjeta

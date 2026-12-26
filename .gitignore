@@ -1,6 +1,6 @@
 build/
 sdcard/
-qemu/
+/qemu/
 *.o
 *.d
 kernel8*.img
