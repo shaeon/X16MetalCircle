@@ -133,7 +133,8 @@ void CLogitechFn::Completion(CUSBRequest *pURB, void *pParam, void *pContext)
 	CLogitechFn *t = static_cast<CLogitechFn *>(pContext);
 	unsigned gen = (unsigned) (uintptr) pParam;
 	boolean ok = pURB->GetStatus() != 0;
-	unsigned n = pURB->GetResultLength();
+	/* (after a failed read, as when the receiver is unplugged, Circle stops if asked for the length) */
+	unsigned n = ok ? pURB->GetResultLength() : 0;
 	delete pURB;
 	if (gen != t->m_nGen || !t->m_pKeyboard) {
 		return;                           /* removed */

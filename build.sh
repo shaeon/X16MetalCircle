@@ -63,6 +63,15 @@ for R in $TARGETS; do
 		touch "$S/.done"
 	fi
 	JOBS="$JOBS" "$ROOT/tools/circle/patch_circle.sh" "$C" >> "$S/circle.log" 2>&1 || { tail -40 "$S/circle.log"; exit 1; }
+	# Unplugging a USB device on the Pi 3 and Zero 2 W (Circle 51.1), from ZXMetalCircle: with a transfer
+	# half way, the stopped channel interrupted twice and Circle halted (dwhcidevice.cpp, "pStageData != 0"),
+	# and the transfer went back to the queue of a device that was gone. With the patch only the channels
+	# of that device are stopped, and the queue is emptied afterwards. (The Pi 4 and 5 use another controller.)
+	if [ "$R" = 3 ] && ! grep -q "AbortActiveChannels (CUSBDevice" "$C/include/circle/usb/dwhcidevice.h"; then
+		patch -d "$C" -p1 -s < "$ROOT/tools/circle/dwhci_zxmc_unplug.patch" ||
+			{ echo "dwhci_zxmc_unplug.patch does not apply to Circle"; exit 1; }
+		make -C "$C/lib/usb" -j"$JOBS" >> "$S/circle.log" 2>&1 || { tail -40 "$S/circle.log"; exit 1; }
+	fi
 	# each model has its own objects
 	B="$WORK/x16-r$R"; [ "$QEMU" = 1 ] && B="$B-qemu"; mkdir -p "$B"
 	for D in Makefile src x16core shim tools roms third_party; do [ -e "$ROOT/$D" ] && cp -au "$ROOT/$D" "$B/"; done

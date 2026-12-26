@@ -154,3 +154,8 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
   - La Pi 3B+ baja sola a 1200 MHz a los 60 C (0x80008 en temp.csv); se podria subir con temp_soft_limit=70 en config.txt (sin decidir).
   - Falta: Pi 5 sin probar; la 1.0.2 (sin publicar) tiene los dos fallos: pasar los arreglos a main antes de publicar.
 - 24/12/2026: a Shaeon le va bien la prueba 2, tambien en una Pi 5. Junto con la 1.0.2 (que no se publica) sale como 1.0.3, con el modelo de la Pi en Inicio.
+- 26/12/2026: 1.0.4 prueba 1 (rama v104, sin publicar), solo con dos arreglos de ZXMetalCircle dev a4f04d1:
+  - Desenchufar el receptor Logitech Unifying con la opcion del K400: src/logitech.cpp ya no pregunta el tamano de una lectura fallida.
+  - Desenchufar cualquier USB en Pi 3 y Zero 2 W: tools/circle/dwhci_zxmc_unplug.patch, que aplica build.sh.
+  - Probado en QEMU con un receptor simulado (usb-redir), antes y despues. Falta: el receptor de verdad en Pi 3 y Pi 4 (Shaeon).
+  - Al publicar: quitar "prueba 1", y README, README_es, LEEME.txt y notas a la 1.0.4.
