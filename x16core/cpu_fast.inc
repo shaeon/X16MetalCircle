@@ -37,7 +37,8 @@ unsigned
 fast6502(uint32_t end)
 {
 	uint8_t *const mem = RAM;
-	const uint8_t *const rom = rom_bank < 32 ? ROM + ((uint32_t)rom_bank << 14) - 0xc000 : NULL;
+	/* (from bank 32 on, the cartridge: writing to it leaves, whether it is ROM or RAM) */
+	const uint8_t *const rom = rom_bank < 32 ? ROM + ((uint32_t)rom_bank << 14) - 0xc000 : CART ? CART + ((uint32_t)(rom_bank - 32) << 14) - 0xc000 : NULL;
 	uint8_t *const bank = memory_get_ram_bank() < num_ram_banks ? BRAM + ((uint32_t)memory_get_ram_bank() << 13) - 0xa000 : NULL;
 	uint32_t pc = regs.pc, t = clockticks6502, u, ea;
 	uint8_t a = regs.a, x = regs.xl, y = regs.yl, s = (uint8_t)regs.sp, p = regs.status | FLAG_INDEX_WIDTH | FLAG_MEMORY_WIDTH, v;

@@ -43,6 +43,7 @@ struct x16cartridge_header
 struct cartridge_import;
 
 bool cartridge_load(const char *cartridge_file, bool randomize);
+bool cartridge_load_bin(const char *path);   /* [x16metal] x16-emulator's -cartbin */
 void cartridge_unload();
 void cartridge_new();
 

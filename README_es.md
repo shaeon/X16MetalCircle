@@ -35,13 +35,13 @@ Los créditos y la licencia también se ven en el propio emulador: F12, Sistema,
 - **El disco del X16**, que se elige en Discos:
   - una **imagen** (`.img`, FAT32, las mismas de x16-emulator), que se guarda en RAM y se va leyendo por adelantado;
   - o **la propia tarjeta de la Pi**, entera, sin imagen. El X16 no puede cambiar ni borrar los ficheros de arranque de la Pi, la ROM ni los ajustes, ni leer las contraseñas de la WiFi. La tarjeta tiene que ser FAT32 con tabla de particiones MBR.
-- **Máquina**: hasta 2 MB de RAM por bancos, 65C02 o 65C816, cartuchos `.crt` con su NVRAM, el reloj con la suya y la interrupción del YM2151.
+- **Máquina**: hasta 2 MB de RAM por bancos, 65C02 o 65C816, cartuchos `.crt` (con su NVRAM) y `.bin` (como el `-cartbin` de x16-emulator), el reloj con la suya y la interrupción del YM2151.
 - **Programas**: ficheros `.prg` cargados desde el menú, y carga rápida desde BASIC.
 - **Imagen**: 640×480 a 60 Hz (4:3 o 16:9), o los modos de tele y de monitor hasta 1080p, con la imagen nítida, suave o muy suave, píxeles iguales y líneas de barrido. Si el modo nuevo no se ve, a los 15 segundos vuelve solo el de antes. El X16 puede seguir el refresco de la pantalla (hasta un 0,8 % más rápido) para que el movimiento sea suave, o ir a su velocidad exacta.
 - **Sonido** por HDMI (como viene) o por la salida de 3,5 mm (la Pi 5 no tiene), con volumen.
 - **Teclado, ratón y cuatro mandos USB**, cada uno en el puerto que elijas, con prueba y asignación de botones. En el Logitech K400 Plus, F1-F12 pueden ir sin la tecla Fn (página Máquina).
 - **Red** por cable o WiFi de 2,4 GHz: pone en hora el X16 y tiene una **página web** (`http://x16metalcircle.local/`, o la dirección que sale en el menú):
-  - **ficheros**: subir (con lo que lleva y lo que falta, o arrastrándolos), bajar, renombrar, copiar, mover, sustituir y borrar, crear carpetas y editar textos. Al pulsar un `.img`, `.prg` o `.crt` se abre en el X16;
+  - **ficheros**: subir (con lo que lleva y lo que falta, o arrastrándolos), bajar, renombrar, copiar, mover, sustituir y borrar, crear carpetas y editar textos. Al pulsar un `.img`, un `.prg` o un cartucho se abre en el X16;
   - **configuración**: las opciones del menú, y reiniciar o apagar la Pi;
   - **registro** (apagado de fábrica): lo que apunta el emulador y una prueba de velocidad de la red.
   - Los ficheros que necesita la Pi están ocultos y protegidos, y los que tienen contraseñas ni se ven ni se bajan. Lo que deja hacer la web se elige en la página Red.

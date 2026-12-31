@@ -67,7 +67,7 @@ void machine_set_rtc(const uint8_t d[7]); /* year-2000, month, day, weekday 1-7,
 void machine_get_rtc(uint8_t d[7]);
 /* core 0: the RTC's RAM if it changed since the last call */
 bool machine_take_nvram(uint8_t out[64]);
-/* cartridges (.crt), core 0, only before the machine runs or while it is paused; then reset */
+/* cartridges (.crt, or .bin: no header, from bank 32 on, all RAM), core 0, only before the machine runs or while it is paused; then reset */
 bool machine_insert_cart(const char *path);
 void machine_eject_cart(void);
 bool machine_cart_info(char *desc, unsigned n);   /* false: no cartridge */

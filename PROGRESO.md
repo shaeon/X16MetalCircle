@@ -162,3 +162,8 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
   - build.sh: las opciones de FatFs se cambian antes de compilar newlib. Al reves, FIL media 568 bytes en newlib y 576 en FatFs, y todo kernel compilado
     desde cero (los zips 1.0 y 1.0.3 de GitHub) se paraba al abrir el primer fichero (io.cpp 529, "mFilename"). Las carpetas build de antes se rehacen solas.
   - tests/qemu/boot.sh: la Action arranca el kernel de la Pi 3 en QEMU, con una ROM minima propia, y falla si se para.
+- 31/12/2026: rama dev (sobre v104), 1.0.4 prueba 2. Cartuchos .bin, pedidos por Fernando para GEOS-X16:
+  - Como el -cartbin de x16-emulator: el fichero entra desde el banco 32 y todos los bancos, hasta el 255, son RAM (cartridge_load_bin). No se guarda nada.
+  - Menu, Discos, "Cartucho (.crt, .bin)": salen todos los .bin menos x16/rom.bin y x16/nvram.bin. En la web solo se abren los que empiezan por "CX16".
+  - El procesador rapido (fast6502) cubre tambien el codigo que corre desde un cartucho: con GEOS, un tercio del tiempo (medido en el PC). test_cpu.c lo comprueba.
+  - Probado en el PC y en QEMU con GEOS-X16 m7i (geos128x16.bin y GEOSX16SD.img): escritorio y geoWrite. Falta en una Pi (Fernando).

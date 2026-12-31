@@ -17,7 +17,7 @@ struct TSettings {
 	char     disk[200];       /* last disk image, DISK_CARD, or "" = none      */
 	char     prg_dir[200];    /* last PRG folder                               */
 	char     img_dir[200];    /* last image folder                             */
-	char     cart[200];       /* cartridge (.crt), "" = none                   */
+	char     cart[200];       /* cartridge (.crt, .bin), "" = none             */
 	int      fast_load;       /* warp while the drive LED is on                */
 	int      run_prg;         /* RUN after loading a PRG                       */
 	int      cache_mb;        /* disk image RAM cache budget                   */

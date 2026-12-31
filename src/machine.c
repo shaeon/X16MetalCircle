@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -57,6 +58,7 @@
 #include "idle.h"
 #include "imgcache.h"
 #include "fileio.h"
+#include "files.h"
 #include "video_render.h"
 
 /* ------------------------------------------------------------------ */
@@ -353,7 +355,8 @@ bool machine_take_nvram(uint8_t out[64])
 bool machine_insert_cart(const char *path)
 {
 	machine_save_cart();
-	bool ok = cartridge_load(path, false) && CART;
+	const char *ext = file_find_extension(path, NULL);
+	bool ok = (ext && !strcasecmp(ext, ".bin") ? cartridge_load_bin(path) : cartridge_load(path, false)) && CART;
 	if (ok && !plat_card_lent()) {
 		for (int i = 0; i < CART_MAX_BANKS; i++) {     /* its battery-backed RAM needs its file from the start */
 			if (cartridge_get_bank_type((uint8_t)(32 + i)) >= CART_BANK_UNINITIALIZED_NVRAM) {

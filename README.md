@@ -35,13 +35,13 @@ The credits and the licence can also be seen in the emulator itself: F12, System
 - **The X16's disk**, chosen in Disks:
   - an **image** (`.img`, FAT32, the same as x16-emulator's), kept in RAM and read ahead in the background;
   - or **the Pi's own card**, whole, with no image. The files the Pi needs to start, the ROM and the settings cannot be changed or deleted from the X16, and it cannot read the WiFi passwords. The card must be FAT32 with an MBR partition table.
-- **Machine**: up to 2 MB of banked RAM, 65C02 or 65C816, `.crt` cartridges with their NVRAM, the clock and its NVRAM, and the YM2151 interrupt.
+- **Machine**: up to 2 MB of banked RAM, 65C02 or 65C816, `.crt` cartridges (with their NVRAM) and `.bin` ones (like x16-emulator's `-cartbin`), the clock and its NVRAM, and the YM2151 interrupt.
 - **Programs**: `.prg` files loaded straight from the menu, and fast loading from BASIC.
 - **Picture**: 640×480 at 60 Hz (4:3 or 16:9), or the TV and monitor modes up to 1080p, with a sharp, soft or very soft picture, equal pixels and scan lines. If the new mode cannot be seen, the old one comes back by itself after 15 seconds. The X16 can follow the display's refresh (up to 0.8 % faster) so that motion is smooth, or keep its exact speed.
 - **Sound** through HDMI (as it comes) or the 3.5 mm jack (the Pi 5 has none), with volume.
 - **Keyboard, mouse and four USB gamepads**, each one on the port you choose, with a button test and reassignment. On the Logitech K400 Plus, F1-F12 can work without the Fn key (Machine page).
 - **Network** by cable or 2.4 GHz WiFi: it sets the X16's clock, and has a **web page** (`http://x16metalcircle.local/`, or the address in the menu):
-  - **files**: upload (showing how much is done and left, or by dropping them), download, rename, copy, move, replace and delete, make folders and edit texts. Clicking a `.img`, `.prg` or `.crt` opens it in the X16;
+  - **files**: upload (showing how much is done and left, or by dropping them), download, rename, copy, move, replace and delete, make folders and edit texts. Clicking a `.img`, a `.prg` or a cartridge opens it in the X16;
   - **settings**: the options of the menu, and restarting or turning off the Pi;
   - **log** (off by default): what the emulator writes down, and a speed test of the network.
   - The files that the Pi needs are hidden and protected, and those with passwords can neither be seen nor downloaded. What the web page allows is chosen in the Network page.

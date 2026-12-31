@@ -130,6 +130,38 @@ load_end:
 	return ok;
 }
 
+/* [x16metal] A cartridge with no header (.bin), as x16-emulator's -cartbin: it goes in from bank 32 on,
+ * and all the banks, up to 255, are RAM. (That RAM is not kept: there is no .nvram file.) */
+bool
+cartridge_load_bin(const char *path)
+{
+	cartridge_unload();
+	struct x16file *bin = x16open(path, "rb");
+	const int64_t size = bin ? x16size(bin) : 0;
+	if(size <= 0 || size > CART_MAX_SIZE) {
+		x16close(bin);
+		return false;
+	}
+
+	cartridge_new();
+	bool ok = CART != NULL;
+	if(ok) {
+		memset(CART, 0, CART_MAX_SIZE);
+		ok = x16read(bin, CART, 1, (uint64_t)size) == (uint64_t)size;
+	}
+	x16close(bin);
+	if(!ok) {
+		cartridge_unload();
+		return false;
+	}
+
+	cartridge_define_bank_range(32, 255, CART_BANK_UNINITIALIZED_RAM);
+	cartridge_define_bank_range(32, (uint8_t)(32 + (size - 1) / CART_BANK_SIZE), CART_BANK_INITIALIZED_RAM);
+	const char *name = strrchr(path, '/');
+	cartridge_set_desc(name ? name + 1 : path);   /* it has no other name */
+	return true;
+}
+
 void cartridge_unload()
 {
 	if(CART != NULL) {

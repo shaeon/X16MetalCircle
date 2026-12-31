@@ -337,10 +337,34 @@ static bool IsDisk (const char *pName)
 	return HasExtension (pName, ".img");
 }
 
-// Lo que se pone en el X16 al pulsar su nombre
-static bool IsLoadable (const char *pName)
+// Un .bin puede ser cualquier cosa: aquí solo valen de cartucho los que el X16
+// arranca solo, que empiezan por «CX16» (en el menú se puede elegir cualquiera)
+static bool IsCartBin (const char *pPath)	// desde la raíz de la SD
 {
-	return IsDisk (pName) || HasExtension (pName, ".prg") || HasExtension (pName, ".crt");
+	if (!HasExtension (pPath, ".bin"))
+	{
+		return false;
+	}
+	CString SDPath;
+	SDPath.Format ("SD:/%s", pPath);
+	FIL File;
+	if (f_open (&File, SDPath, FA_READ) != FR_OK)
+	{
+		return false;
+	}
+	char Mark[4];
+	UINT nRead = 0;
+	bool bOK =    f_read (&File, Mark, sizeof Mark, &nRead) == FR_OK
+		   && nRead == sizeof Mark && memcmp (Mark, "CX16", 4) == 0;
+	f_close (&File);
+	return bOK;
+}
+
+// Lo que se pone en el X16 al pulsar su nombre
+static bool IsLoadable (const char *pPath)
+{
+	return    IsDisk (pPath) || HasExtension (pPath, ".prg") || HasExtension (pPath, ".crt")
+	       || IsCartBin (pPath);
 }
 
 // Texto para JavaScript entre comillas simples: sin comillas simples ni '\'
@@ -2884,7 +2908,7 @@ THTTPStatus CX16Web::SendDirectory (const char *pDir, const char *pMessage,
 		{
 			Name.Format ("<a href=\"/?d=%s\">[%s]</a>", (const char *) Enc, (const char *) Esc);
 		}
-		else if (IsLoadable (pEntries[i].Name))
+		else if (IsLoadable (Rel))
 		{
 			CString Confirm;
 			if (IsDisk (pEntries[i].Name))

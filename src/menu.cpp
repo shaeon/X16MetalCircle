@@ -260,7 +260,7 @@ void CX16Menu::BuildPage(void)
 	case PgDisks:
 		Action(R_DISK, L("Disco (tarjeta SD del X16)...", "Disk (the X16's SD card)..."), L("Una imagen .img: el X16 arranca de nuevo con ella.", "A .img image: the X16 starts again with it."), "%s", disk);
 		Action(R_EJECT, L("Quitar el disco", "Eject the disk"), L("El X16 se queda sin tarjeta SD.", "The X16 is left without an SD card."));
-		Action(R_CART, L("Cartucho (.crt)...", "Cartridge (.crt)..."), L("Se mete al reiniciar el X16 y se queda puesto.", "Goes in with a reset of the X16 and stays there."), "%s",
+		Action(R_CART, L("Cartucho (.crt, .bin)...", "Cartridge (.crt, .bin)..."), L("Se mete al reiniciar el X16 y se queda puesto.", "Goes in with a reset of the X16 and stays there."), "%s",
 		       s->cart[0] ? base_name(s->cart) : L("(ninguno)", "(none)"));
 		Action(R_CART_EJECT, L("Quitar el cartucho", "Remove the cartridge"), L("Y reinicia el X16 al salir.", "And resets the X16 on leaving."));
 		Action(R_PRG, L("Cargar un programa .PRG...", "Load a .PRG program..."), L("Reinicia el X16, lo carga y lo ejecuta.", "Resets the X16, loads the program and runs it."));
@@ -803,6 +803,12 @@ static bool has_ext(const char *name, const char *ext)
 	return n > e && strcasecmp(name + n - e, ext) == 0;
 }
 
+/* the .bin files of the emulator itself: the ROM of the X16 and the memory of its clock */
+static bool own_bin(const char *dir, const char *name)
+{
+	return !strcasecmp(dir, "SD:/x16") && (!strcasecmp(name, "rom.bin") || !strcasecmp(name, "nvram.bin"));
+}
+
 void CX16Menu::ReadDir(void)
 {
 	free(m_pEntries);
@@ -837,7 +843,7 @@ void CX16Menu::ReadDir(void)
 		switch (m_Browse) {
 		case BrowseImage: ok |= has_ext(fi.fname, ".img") || has_ext(fi.fname, ".iso") || has_ext(fi.fname, ".sdcard"); break;
 		case BrowsePrg: ok |= has_ext(fi.fname, ".prg"); break;
-		case BrowseCart: ok |= has_ext(fi.fname, ".crt"); break;
+		case BrowseCart: ok |= has_ext(fi.fname, ".crt") || (has_ext(fi.fname, ".bin") && !own_bin(m_Dir, fi.fname)); break;
 		case BrowseSF2: ok |= has_ext(fi.fname, ".sf2"); break;
 		}
 		if (!ok || strlen(fi.fname) >= sizeof m_pEntries[0].name) continue;
@@ -934,7 +940,7 @@ bool CX16Menu::OpenFile(const char *path)
 		machine_request_disk(path);
 	} else if (has_ext(path, ".prg")) {
 		machine_request_prg(path, m_pSet->run_prg);
-	} else if (has_ext(path, ".crt")) {
+	} else if (has_ext(path, ".crt") || has_ext(path, ".bin")) {
 		boolean was = m_bOpen;
 		if (!was) Open();                         /* it goes in with the machine stopped */
 		bool ok = machine_insert_cart(path);
@@ -1758,8 +1764,8 @@ void CX16Menu::DrawAbout(void)
 
 void CX16Menu::DrawBrowser(void)
 {
-	static const char *const T_ES[] = { "Elegir disco (.img)", "Cargar un programa (.prg)", "Elegir cartucho (.crt)", "Elegir sonidos MIDI (.sf2)" };
-	static const char *const T_EN[] = { "Choose disk (.img)", "Load a program (.prg)", "Choose cartridge (.crt)", "Choose MIDI sounds (.sf2)" };
+	static const char *const T_ES[] = { "Elegir disco (.img)", "Cargar un programa (.prg)", "Elegir cartucho (.crt, .bin)", "Elegir sonidos MIDI (.sf2)" };
+	static const char *const T_EN[] = { "Choose disk (.img)", "Load a program (.prg)", "Choose cartridge (.crt, .bin)", "Choose MIDI sounds (.sf2)" };
 	DrawFrame(L(T_ES[m_Browse], T_EN[m_Browse]));
 	m_pDisplay->Text(16, 44, m_Dir, C_DIM, C_BG);
 	if (m_nSel < m_nTop) m_nTop = m_nSel;
