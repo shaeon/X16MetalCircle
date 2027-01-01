@@ -10,7 +10,7 @@ First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Telegram group**: questions, tests and news at <https://t.me/x16MetalCircle>
 
-> **Version 1.0.3 (December 2026).** Tested on a Raspberry Pi 3 and a Raspberry Pi 5. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
+> **Version 1.0.4 (January 2027).** Tested on a Raspberry Pi 3 and a Raspberry Pi 5. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
 
 ## Thanks
 

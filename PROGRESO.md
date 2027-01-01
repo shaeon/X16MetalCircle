@@ -167,3 +167,4 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
   - Menu, Discos, "Cartucho (.crt, .bin)": salen todos los .bin menos x16/rom.bin y x16/nvram.bin. En la web solo se abren los que empiezan por "CX16".
   - El procesador rapido (fast6502) cubre tambien el codigo que corre desde un cartucho: con GEOS, un tercio del tiempo (medido en el PC). test_cpu.c lo comprueba.
   - Probado en el PC y en QEMU con GEOS-X16 m7i (geos128x16.bin y GEOSX16SD.img): escritorio y geoWrite. Falta en una Pi (Fernando).
+- 1/1/2027: a Fernando le funciona bien la prueba 2 (GEOS-X16). Sale como 1.0.4. Sin confirmar en placa: desenchufar el receptor Logitech de verdad (Pi 3 y Pi 4).
