@@ -168,3 +168,11 @@ El proyecto pasa a llamarse X16MetalCircle. De fábrica sigue en 640x480.
   - El procesador rapido (fast6502) cubre tambien el codigo que corre desde un cartucho: con GEOS, un tercio del tiempo (medido en el PC). test_cpu.c lo comprueba.
   - Probado en el PC y en QEMU con GEOS-X16 m7i (geos128x16.bin y GEOSX16SD.img): escritorio y geoWrite. Falta en una Pi (Fernando).
 - 1/1/2027: a Fernando le funciona bien la prueba 2 (GEOS-X16). Sale como 1.0.4. Sin confirmar en placa: desenchufar el receptor Logitech de verdad (Pi 3 y Pi 4).
+- 2/1/2027: rama dev, 1.0.5 prueba 1, tras la issue #1 (jakebullet70, Pi 4 con la 1.0.3: todo va menos la WiFi, y una tecla mantenida no se repetia):
+  - Repeticion de teclas: en el X16 la hace el propio teclado PS/2 (500 ms y 10,9 por segundo); los USB no. Ahora la hace src/input.cpp (RepeatKey), y el
+    KERNAL la puede cambiar: orden $F3 por el registro $1A del SMC (x16core/smc.c). Solo la ultima tecla; no si el X16 no ha leido la anterior.
+  - Al desenchufar el teclado se sueltan las teclas que estaban pulsadas.
+  - De ZXMetalCircle dev: ecda5fa (un error del chip WiFi no para el emulador), 58120ba (subidas paradas al 100 %), 87d9ca2 (ZIP dañados), 22a274e (mandos 0079:0011).
+  - WiFi: el estado dice si el chip no admite el pais (country=; por ejemplo UA, RU y BY no estan en su .clm_blob) o si falta. Si a los 45 s no ha conectado,
+    deja x16/wifi.txt en la tarjeta (y otra vez a los 180 s), sin contraseñas. No se sabe aun por que no conecta la de jakebullet70.
+  - Probado en el PC (test_keys.c, zips dañados con ASan) y en QEMU. Falta: una placa, y la WiFi en cualquiera.

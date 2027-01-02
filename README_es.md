@@ -10,7 +10,7 @@ Port inicial a la Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Grupo de Telegram**: dudas, pruebas y novedades en <https://t.me/x16MetalCircle>
 
-> **Versión 1.0.4 (enero de 2027).** Probada en una Raspberry Pi 3 y en una Raspberry Pi 5. La WiFi, la Pi 4, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
+> **Versión 1.0.5 prueba 1 (enero de 2027).** Probada en una Raspberry Pi 3, en una Raspberry Pi 4 y en una Raspberry Pi 5. La WiFi, el MIDI por USB y GPIO y el adaptador serie USB aún no están confirmados en placas reales: si los pruebas, cuéntanoslo.
 
 ## Agradecimientos
 
@@ -82,6 +82,7 @@ certs/               certificados para comprobar que es GitHub
 update/              paquetes de la versión instalada y la anterior
 firmware/            firmware del chip WiFi de la Pi
 wpa_supplicant.conf  tus redes WiFi (las escribe el menú)
+x16/wifi.txt         si la WiFi no conecta: qué ha pasado (sin contraseñas)
 ```
 
 ## Compilar
@@ -117,7 +118,7 @@ Más en [`docs/PORTING.md`](docs/PORTING.md) (en inglés), con los cambios respe
 
 ## Asistencia de IA y recursos
 
-Partes de este emulador se han desarrollado con la ayuda de Claude (Anthropic), usado para código, pruebas, depuración y documentación. El acceso a Claude lo ha proporcionado Advanced Computer Trading, S.L. (actsl.com), que también autoriza la publicación de este trabajo bajo la licencia indicada abajo. Decisiones de diseño y revisión final: Shaeon (Carlos Palmero). Pruebas en hardware real: Fernando Mosquera.
+Partes de este emulador se han desarrollado con la ayuda de Claude (Anthropic), usado para código, pruebas, depuración y documentación. El acceso a Claude lo ha proporcionado Advanced Computer Trading, S.L. (actsl.com), que también autoriza la publicación de este trabajo bajo la licencia indicada abajo. Decisiones de diseño y revisión final: Shaeon (Carlos Palmero). Pruebas en hardware real: Fernando Mosquera y jakebullet70 (Raspberry Pi 4).
 
 ## Licencia
 

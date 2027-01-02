@@ -10,7 +10,7 @@ First port to the Raspberry Pi: **Fernando Mosquera** ([benitoss](https://github
 
 **Telegram group**: questions, tests and news at <https://t.me/x16MetalCircle>
 
-> **Version 1.0.4 (January 2027).** Tested on a Raspberry Pi 3 and a Raspberry Pi 5. WiFi, the Pi 4, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
+> **Version 1.0.5 test 1 (January 2027).** Tested on a Raspberry Pi 3, a Raspberry Pi 4 and a Raspberry Pi 5. WiFi, MIDI over USB and GPIO, and the USB serial adapter have not been confirmed on real boards yet: reports are welcome.
 
 ## Thanks
 
@@ -82,6 +82,7 @@ certs/               certificates to make sure that it is GitHub
 update/              packages of the installed version and the one before
 firmware/            firmware of the Pi's WiFi chip
 wpa_supplicant.conf  your WiFi networks (written by the menu)
+x16/wifi.txt         if the WiFi does not connect: what happened (without passwords)
 ```
 
 ## Build
@@ -117,7 +118,7 @@ More in [`docs/PORTING.md`](docs/PORTING.md), with the changes from x16-emulator
 
 ## AI assistance and resources
 
-Parts of this emulator were developed with the assistance of Claude (Anthropic), used for code, tests, debugging and documentation. Access to Claude was provided by Advanced Computer Trading, S.L. (actsl.com), which also authorises the publication of this work under the license below. Design decisions and final review: Shaeon (Carlos Palmero). Tests on real hardware: Fernando Mosquera.
+Parts of this emulator were developed with the assistance of Claude (Anthropic), used for code, tests, debugging and documentation. Access to Claude was provided by Advanced Computer Trading, S.L. (actsl.com), which also authorises the publication of this work under the license below. Design decisions and final review: Shaeon (Carlos Palmero). Tests on real hardware: Fernando Mosquera and jakebullet70 (Raspberry Pi 4).
 
 ## License
 
