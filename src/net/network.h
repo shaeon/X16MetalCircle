@@ -65,6 +65,13 @@ private:
 	CBcm4343Device *m_pWLAN;
 	CNetSubSystem *m_pNet;
 	CWPASupplicant *m_pSupplicant;
+	void WiFiLog(const char *fmt, ...);      /* why it does not connect: SD:/x16/wifi.txt */
+	void KeepWiFiLog(void);
+	void EndWiFiLog(boolean connected);
+	char *m_pLog;
+	unsigned m_nLog, m_nLogWrites, m_nConnectFrom;
+	char m_LogState[100];
+	char m_Country[3];
 	int m_nSignal;
 	unsigned m_nSignalTime;
 	char m_IPAddress[20];

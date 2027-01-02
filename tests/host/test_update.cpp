@@ -284,6 +284,31 @@ int main (void)
 		if (system (Cmd2) != 0) printf ("no se pudo borrar %s\n", sd.Root.c_str ());
 	}
 
+	// Zips dañados: posiciones y tamaños que, al sumarlos, dan la vuelta (con AddressSanitizer)
+	{
+		std::string Z = MakeZip ({{"a.txt", "hola"}});
+		size_t nDir = Z.find (std::string ("PK\x01\x02", 4));
+		static const struct { unsigned nAt, nBytes; } Field[] = { {20, 4}, {24, 4}, {28, 2}, {30, 2}, {32, 2}, {42, 4} };
+		static const u32 Value[] = { 0xFFFFFFFF, 0xFFFFFFF0, 0xFFFFFFE2, 0x80000000, 0xFFFF };
+		unsigned nDone = 0;
+		for (const auto &F : Field)
+		{
+			for (u32 nValue : Value)
+			{
+				std::string Bad = Z;
+				for (unsigned i = 0; i < F.nBytes; i++) Bad[nDir + F.nAt + i] = (char) (nValue >> (8 * i));
+				u8 *pData = new u8[Bad.size ()];	// justo: una lectura de más la ve ASan
+				memcpy (pData, Bad.data (), Bad.size ());
+				CZipFile Zip (16);
+				u8 Out[64];
+				if (Zip.Open (pData, Bad.size ()) && Zip.GetCount () > 0) Zip.Extract (0, Out, sizeof Out);
+				delete [] pData;
+				nDone++;
+			}
+		}
+		chk ("zips dañados: no se lee de más", nDone == 30);
+	}
+
 	char Cmd[96];
 	snprintf (Cmd, sizeof Cmd, "rm -rf %s", fs.Root.c_str ());
 	if (system (Cmd) != 0) printf ("no se pudo borrar %s\n", fs.Root.c_str ());

@@ -9,6 +9,7 @@
 #include "netstats.h"
 #include "modem.h"
 #include "../lang.h"
+#include "../version.h"
 #include <wlan/bcm4343.h>
 #include <wlan/hostap/wpa_supplicant/wpasupplicant.h>
 #include <circle/net/ntpdaemon.h>
@@ -20,6 +21,7 @@
 #include <circle/util.h>
 #include <fatfs/ff.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 extern "C" {
 #include "../platform.h"
@@ -27,6 +29,8 @@ extern "C" {
 
 #define FIRMWARE_PATH    "SD:/firmware/"
 #define WPA_CONFIG_FILE  "SD:/wpa_supplicant.conf"
+#define WIFI_LOG_FILE    "SD:/x16/wifi.txt"
+#define WIFI_LOG_SIZE    65536                  /* (as ZXMC_WPA_LOG_SIZE) */
 
 /* added to wpa_supplicant by tools/circle/patch_circle.sh */
 int zxmc_wpa_get_state(char *pSSID, int nSize);
@@ -34,6 +38,8 @@ int zxmc_wpa_scan_start(void);
 int zxmc_wpa_scanning(void);
 int zxmc_wpa_get_bss(int nIndex, char *pSSID, int nSize, int *pLevel, int *pFreq, int *pOpen);
 extern "C" int zxmc_wpa_psk_mismatches;
+extern "C" int zxmc_wpa_log_on;
+extern "C" unsigned zxmc_wpa_log_take(char *pBuffer, unsigned nSize, unsigned *pLost);
 extern "C" int ether4330_get_rssi(void);
 extern "C" int ether4330_get_link(int *rate, int *channel);
 extern unsigned g_nZXTCPWindow, g_nZXTCPResent, g_nZXTCPOutOfOrder;
@@ -48,10 +54,27 @@ static void StatsContext(CString *p)
 	const CNetworkManager *net = CNetworkManager::Get();
 	p->Format("%s, %s, %u MHz, tcpwin %u", CMachineInfo::Get()->GetMachineName(), net->IsWiFi() ? "WiFi" : "cable",
 	          CMachineInfo::Get()->GetClockRate(CLOCK_ID_ARM) / 1000000, g_nZXTCPWindow / 1460);
-	int rate, channel;
-	if (net->IsWiFi() && ether4330_get_link(&rate, &channel)) {
+	/* each question is an order to the chip: every 30 s at most, and one task at a time */
+	static int signal, rate, channel, have;
+	static unsigned last;
+	static volatile boolean busy;
+	unsigned now = CTimer::Get()->GetUptime();
+	if (net->IsWiFi() && !busy && (!last || now - last >= 30)) {
+		busy = TRUE;
+		last = now | 1;
+		int r, c;
+		int h = ether4330_get_link(&r, &c);
+		if (h) {
+			signal = ether4330_get_rssi();
+			rate = r;
+			channel = c;
+		}
+		have = h;
+		busy = FALSE;
+	}
+	if (net->IsWiFi() && have) {
 		CString Part;
-		Part.Format(", signal %d dBm, link %d Mbit/s, channel %d", ether4330_get_rssi(), rate / 2, channel);
+		Part.Format(", signal %d dBm, link %d Mbit/s, channel %d", signal, rate / 2, channel);
 		p->Append(Part);
 	}
 }
@@ -67,9 +90,10 @@ private:
 
 CNetworkManager::CNetworkManager(const TSettings *s)
 :	m_pSet(s), m_State(NetStateOff), m_bWiFi(FALSE), m_bServices(FALSE), m_pError(""),
-	m_pWLAN(0), m_pNet(0), m_pSupplicant(0), m_nSignal(0), m_nSignalTime(0)
+	m_pWLAN(0), m_pNet(0), m_pSupplicant(0),
+	m_pLog(0), m_nLog(0), m_nLogWrites(0), m_nConnectFrom(0), m_nSignal(0), m_nSignalTime(0)
 {
-	m_IPAddress[0] = m_WiFiName[0] = 0;
+	m_IPAddress[0] = m_WiFiName[0] = m_LogState[0] = m_Country[0] = 0;
 	s_pThis = this;
 }
 
@@ -135,6 +159,9 @@ void CNetworkManager::Bring(void)
 		known = TRUE;
 		strcpy(m_WiFiName, pConfig->Get(0)->SSID);
 	}
+	snprintf(m_Country, sizeof m_Country, "%s", pConfig->GetCountry());
+	unsigned networks = pConfig->GetCount();
+	boolean parsed = known && networks > 0;
 	delete pConfig;
 
 	m_bWiFi = mode == 2 || (mode == 1 && ModelHasWiFi() && known);
@@ -151,12 +178,37 @@ void CNetworkManager::Bring(void)
 			m_State = NetStateNoFirmware;
 			return;
 		}
+		m_pLog = new char[2 * WIFI_LOG_SIZE + 1];
+		zxmc_wpa_log_on = 1;
+		WiFiLog("X16MetalCircle %s, %s, %u saved network(s), country \"%s\"", X16METAL_VERSION,
+		        CMachineInfo::Get()->GetMachineName(), networks, m_Country);
 		m_pWLAN = new CBcm4343Device(FIRMWARE_PATH);
 		if (!m_pWLAN->Initialize()) {
 			CLogger::Get()->Write(From, LogError, "the WiFi chip does not start");
 			m_pError = L("no arranca el chip WiFi", "the WiFi chip does not start");
 			m_State = NetStateError;
+			EndWiFiLog(FALSE);
 			return;
+		}
+		/* The chip only takes the countries of its .clm_blob (not UA, RU or BY). Without one
+		 * wpa_supplicant never looks for the network, and it does not say so. */
+		if (parsed) {
+			CString Order;
+			Order.Format("country %s", m_Country);
+			if (!m_Country[0] || !m_pWLAN->Control("%s", (const char *) Order)) {
+				static char why[90];
+				if (m_Country[0]) {
+					snprintf(why, sizeof why, L("el chip WiFi no admite country=%s (wpa_supplicant.conf)",
+					                            "the WiFi chip refuses country=%s (wpa_supplicant.conf)"), m_Country);
+				} else {
+					snprintf(why, sizeof why, "%s", L("falta country= en wpa_supplicant.conf", "wpa_supplicant.conf has no country="));
+				}
+				CLogger::Get()->Write(From, LogError, "WiFi: country \"%s\" not set", m_Country);
+				m_pError = why;
+				m_State = NetStateError;
+				EndWiFiLog(FALSE);
+				return;
+			}
 		}
 	}
 	g_nZXTCPWindow = (unsigned) m_pSet->tcp_win * 1460;
@@ -181,14 +233,78 @@ void CNetworkManager::Bring(void)
 		if (!m_pSupplicant->Initialize()) {
 			m_pError = L("revisa wpa_supplicant.conf", "check wpa_supplicant.conf");
 			m_State = NetStateError;
+			EndWiFiLog(FALSE);
 			return;
 		}
 	}
+	m_nConnectFrom = CTimer::Get()->GetUptime();
 	m_State = NetStateConnecting;
+}
+
+/* ---- why the WiFi does not connect ------------------------------------------------ */
+
+void CNetworkManager::WiFiLog(const char *fmt, ...)
+{
+	if (!m_pLog) return;
+	char line[200];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof line, fmt, ap);
+	va_end(ap);
+	int n = snprintf(m_pLog + m_nLog, WIFI_LOG_SIZE - m_nLog, "%6u    %s\r\n", CTimer::Get()->GetUptime(), line);
+	if (n > 0 && m_nLog + (unsigned) n < WIFI_LOG_SIZE) m_nLog += (unsigned) n;
+}
+
+/* what wpa_supplicant and the chip have said since the last time; never a line with a password */
+void CNetworkManager::KeepWiFiLog(void)
+{
+	unsigned n, lost;
+	char *text = m_pLog + WIFI_LOG_SIZE;      /* all of it at once: no line is cut in two */
+	if (m_pLog && (n = zxmc_wpa_log_take(text, WIFI_LOG_SIZE, &lost)) > 0) {
+		text[n] = 0;
+		for (char *p = text; *p; ) {
+			char *end = strchr(p, '\n');
+			unsigned len = end ? (unsigned) (end - p) + 1 : (unsigned) strlen(p);
+			char keep = p[len];
+			p[len] = 0;
+			if (!strstr(p, "psk") && !strstr(p, "password") && m_nLog + len < WIFI_LOG_SIZE) {
+				memcpy(m_pLog + m_nLog, p, len);
+				m_nLog += len;
+			}
+			p[len] = keep;
+			p += len;
+		}
+	}
+}
+
+void CNetworkManager::EndWiFiLog(boolean connected)
+{
+	if (!m_pLog) return;
+	KeepWiFiLog();
+	zxmc_wpa_log_on = 0;
+	WiFiLog("%s", connected ? "connected" : m_pError);
+	if ((!connected || m_nLogWrites) && !plat_card_lent()) {
+		plat_fsave(WIFI_LOG_FILE, m_pLog, m_nLog);
+	}
+	delete[] m_pLog;
+	m_pLog = 0;
 }
 
 void CNetworkManager::Process(void)
 {
+	if (m_State == NetStateConnecting && m_bWiFi && m_pLog) {
+		KeepWiFiLog();
+		const char *state = GetStateText();
+		if (strcmp(state, m_LogState)) {
+			snprintf(m_LogState, sizeof m_LogState, "%s", state);
+			WiFiLog("state: %s", state);
+		}
+		unsigned waited = CTimer::Get()->GetUptime() - m_nConnectFrom;
+		if (waited >= (m_nLogWrites ? 180u : 45u) && m_nLogWrites < 2 && !plat_card_lent() && !m_pNet->IsRunning()) {
+			m_nLogWrites++;
+			plat_fsave(WIFI_LOG_FILE, m_pLog, m_nLog);
+		}
+	}
 	if (m_State != NetStateConnecting || !m_pNet->IsRunning()) {
 		return;
 	}
@@ -197,6 +313,7 @@ void CNetworkManager::Process(void)
 	snprintf(m_IPAddress, sizeof m_IPAddress, "%s", (const char *) IP);
 	CLogger::Get()->Write(From, LogNotice, "running: http://%s/", m_IPAddress);
 	m_State = NetStateRunning;
+	EndWiFiLog(TRUE);
 	if (m_bServices) {
 		return;
 	}

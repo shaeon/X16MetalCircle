@@ -152,6 +152,22 @@ if ! grep -q "g_nZXTCPResent" "$TCPC"; then
 	[ "$(grep -c "g_nZXTCPResent" "$TCPC")" = 2 ] && [ "$(grep -c "g_nZXTCPOutOfOrder" "$TCPC")" = 2 ] \
 		|| { echo "No se pudieron poner los contadores de TCP (tcpconnection.cpp)"; exit 1; }
 fi
+# Un paquete perdido al final de una subida: al llegar el repetido, Circle solo
+# avisaba a quien espera si llevaba la marca PSH, y la web se quedaba parada al
+# 100 % con todo ya recibido. Ahora avisa también entonces (lo encontró Ximo).
+if ! grep -q "zxmc_tcp_wake" "$TCPC"; then
+	patch -d "$C" -p1 -s < "$HERE/tcp_zxmc_wake.patch" \
+		|| { echo "No se pudo aplicar tcp_zxmc_wake.patch a Circle"; exit 1; }
+fi
+
+# Un error del chip de la WiFi ya no para el emulador: las tareas que no son del
+# controlador (la web, la red, wpa_supplicant) compartían una sola pila de errores
+# y, como se alternan mientras esperan al chip, el de una podía saltar a la función
+# de otra. Ahora cada una tiene la suya, y wlcmd suelta pktlock si falla a medias.
+if ! grep -q "task_errstack_t" "$C/addon/wlan/p9proc.cpp"; then
+	patch -d "$C" -p1 -s < "$HERE/wlan_zxmc_errors.patch" \
+		|| { echo "No se pudo aplicar wlan_zxmc_errors.patch a Circle"; exit 1; }
+fi
 make -C "$C/lib/net" -j"$JOBS" > /dev/null
 make -C "$C/addon/wlan" -j"$JOBS" > /dev/null
 make -C "$C/addon/wlan/hostap/wpa_supplicant" -f Makefile.circle -j"$JOBS" > /dev/null
