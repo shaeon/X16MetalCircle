@@ -38,6 +38,7 @@ void i2c_reset_state() {
 	smc_requested_reset = false;
 	i2c_mse_buffer_flush();
 	i2c_kbd_buffer_flush();
+	smc_kbd_typematic = SMC_TYPEMATIC_DEFAULT;
 }
 
 static void
@@ -165,6 +166,7 @@ i2c_step()
 							}
 							break;
 						case 1:
+							if (device == DEVICE_SMC) smc_i2c_begin();		// X16Metal: an unfinished command is forgotten
 							i2c_data(device, value);
 							break;
 						default:
@@ -226,6 +228,10 @@ uint8_t i2c_kbd_buffer_next() {
 /**
  * Clears the keyboard ring buffer
  **/
+bool i2c_kbd_buffer_empty() {
+	return kbd_head == kbd_tail;
+}
+
 void i2c_kbd_buffer_flush() {
 	kbd_tail = kbd_head = 0;
 }

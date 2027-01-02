@@ -18,4 +18,8 @@ void smc_write();
 
 extern bool smc_requested_reset;
 
+#define SMC_TYPEMATIC_DEFAULT 0x2b		// 500 ms, then 10.9 times per second
+extern volatile uint8_t smc_kbd_typematic;	// PS/2 command $F3: [6:5] delay, [4:0] rate
+void smc_i2c_begin(void);
+
 #endif

@@ -44,6 +44,8 @@ private:
 	static void MouseHandler(unsigned buttons, int dx, int dy, int wheel);
 	static void PadHandler(unsigned idx, const TGamePadState *state);
 	void PushNav(TNavKey k);
+	void ReleaseKeys(void);
+	void RepeatKey(void);
 	unsigned MapPad(unsigned slot, const TGamePadState *s) const;
 	static CX16Input *s_pThis;
 
@@ -61,6 +63,8 @@ private:
 	volatile boolean m_bMenu;
 	volatile boolean m_bToggle;
 	unsigned char m_PrevMods, m_PrevKeys[6];
+	volatile unsigned char m_nRepeatKey;   /* the last key pressed, while it is held (0 = none) */
+	unsigned m_nRepeatFrom, m_nRepeatWait; /* microseconds */
 	unsigned m_PrevPad[PADS];
 	bool m_PadChord[PADS];
 	volatile unsigned char m_Nav[16];

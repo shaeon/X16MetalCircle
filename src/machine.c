@@ -142,6 +142,16 @@ static void in_push(in_ev_t e)
 }
 
 void machine_post_key(bool down, uint16_t hid) { in_push((in_ev_t){1, down, (int16_t)hid, 0}); }
+void machine_post_key_repeat(uint16_t hid) { in_push((in_ev_t){5, 1, (int16_t)hid, 0}); }
+
+/* how a PS/2 keyboard repeats, as set with its command $F3 */
+void machine_key_repeat_times(unsigned *delay_us, unsigned *period_us)
+{
+	uint8_t v = smc_kbd_typematic;
+	*delay_us = (((v >> 5) & 3) + 1) * 250000u;
+	*period_us = ((8u + (v & 7)) << ((v >> 3) & 3)) * 25000u / 6u;      /* (8 + a) * 2^b / 240 s */
+}
+
 void machine_post_mouse(int dx, int dy, uint8_t b, int w)
 {
 	in_push((in_ev_t){2, b, (int16_t)dx, (int16_t)dy});
@@ -637,6 +647,11 @@ static void drain_input(void)
 		switch (e.type) {
 		case 1:
 			handle_keyboard(e.a != 0, 0, (SDL_Scancode)(uint16_t)e.x);
+			break;
+		case 5:                              /* a key held down; not if the X16 has not read the last one */
+			if (i2c_kbd_buffer_empty()) {
+				handle_keyboard(true, 0, (SDL_Scancode)(uint16_t)e.x);
+			}
 			break;
 		case 2: {
 			mouse = true;

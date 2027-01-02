@@ -24,6 +24,7 @@ void i2c_step();
 void i2c_kbd_buffer_add(uint8_t value);
 uint8_t i2c_kbd_buffer_next();
 void i2c_kbd_buffer_flush();
+bool i2c_kbd_buffer_empty();
 
 void i2c_mse_buffer_add(uint8_t value);
 uint8_t i2c_mse_buffer_next();

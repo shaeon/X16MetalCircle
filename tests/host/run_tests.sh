@@ -51,6 +51,12 @@ gcc -std=gnu11 -O1 -w -I$R/shim -I$R/x16core -I$R/x16core/cpu -I$R/src -c $R/tes
 gcc -w -c $R/tests/host/test_cpu_stubs.c -o cpu2.o && gcc cpu1.o cpu2.o -o cpu_test
 ./cpu_test 8000 | grep -a "^PASS\|^FAIL\|^run" | tee cpu.log; grep -q ^PASS cpu.log
 
+# how a held key repeats: the keyboard command of the KERNAL, through the I2C bus
+gcc -std=gnu11 -O1 -w $INC -c $R/tests/host/test_keys.c -o keys_main.obj
+g++ $(ls *.o | grep -v '^test_host.o$\|^cpu[12].o$') keys_main.obj -o keys_test -lpthread -lm
+./keys_test > keys.log || { grep FAIL keys.log; exit 1; }
+echo "PASS: keyboard repeat ($(grep -c ^PASS keys.log) checks)"
+
 # clock governor
 gcc -std=gnu11 -O1 -Wall -I$R/src $R/tests/host/test_governor.c $R/src/governor.c -o gov_test
 ./gov_test && echo "PASS: clock governor"

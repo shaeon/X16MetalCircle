@@ -8,6 +8,7 @@
 #include <circle/devicenameservice.h>
 #include <circle/synchronize.h>
 #include <circle/koptions.h>
+#include <circle/timer.h>
 #include <string.h>
 extern "C" {
 #include "machine.h"
@@ -59,17 +60,42 @@ int CX16Input::GetChar(void)
 	return c;
 }
 
+void CX16Input::ReleaseKeys(void)
+{
+	for (int b = 0; b < 8; b++) {
+		if (m_PrevMods & (1 << b)) machine_post_key(false, (uint16_t) (0xE0 + b));
+	}
+	for (int i = 0; i < 6; i++) {
+		if (m_PrevKeys[i] > 1) machine_post_key(false, m_PrevKeys[i]);
+	}
+}
+
+/* A PS/2 keyboard repeats the last key pressed by itself, and the X16 counts on it. A USB one
+ * does not: it is done here. */
+void CX16Input::RepeatKey(void)
+{
+	EnterCritical();
+	if (m_nRepeatKey) {
+		unsigned delay, period, now = CTimer::GetClockTicks();
+		machine_key_repeat_times(&delay, &period);
+		unsigned wait = m_nRepeatWait ? m_nRepeatWait : delay;
+		if (now - m_nRepeatFrom >= wait) {
+			machine_post_key_repeat(m_nRepeatKey);
+			m_nRepeatFrom += wait;
+			if (now - m_nRepeatFrom >= period) m_nRepeatFrom = now;       /* (late: no burst) */
+			m_nRepeatWait = period;
+		}
+	}
+	LeaveCritical();
+}
+
 void CX16Input::SetMenuMode(boolean on)
 {
 	EnterCritical();
 	if (on && !m_bMenu) {                    /* whatever is held down: the X16 will not see it released */
-		for (int b = 0; b < 8; b++) {
-			if (m_PrevMods & (1 << b)) machine_post_key(false, (uint16_t) (0xE0 + b));
-		}
-		for (int i = 0; i < 6; i++) {
-			if (m_PrevKeys[i] > 1) machine_post_key(false, m_PrevKeys[i]);
-		}
+		ReleaseKeys();
 	}
+	m_nRepeatKey = 0;
 	m_bMenu = on;
 	m_bText = m_bCapture = FALSE;
 	m_nTail = m_nHead;
@@ -119,6 +145,7 @@ void CX16Input::Poll(void)
 		}
 	}
 	m_K400.Poll();
+	RepeatKey();
 	CMouseDevice *ms = (CMouseDevice *) CDeviceNameService::Get()->GetDevice("mouse", 1, FALSE);
 	if (ms != m_pMouse) {
 		m_pMouse = ms;
@@ -166,8 +193,15 @@ static TNavKey hid_to_nav(unsigned char k)
 
 void CX16Input::KeyboardRemoved(CDevice *, void *)
 {
-	s_pThis->m_K400.Detach();
-	s_pThis->m_pKeyboard = 0;                 /* (another one may get the same address) */
+	CX16Input *t = s_pThis;
+	t->m_K400.Detach();
+	EnterCritical();                          /* nothing stays held down */
+	if (!t->m_bMenu) t->ReleaseKeys();
+	t->m_nRepeatKey = 0;
+	t->m_PrevMods = 0;
+	memset(t->m_PrevKeys, 0, sizeof t->m_PrevKeys);
+	LeaveCritical();
+	t->m_pKeyboard = 0;                 /* (another one may get the same address) */
 }
 
 void CX16Input::KeyHandler(unsigned char mods, const unsigned char keys[6])
@@ -186,6 +220,7 @@ void CX16Input::KeyHandler(unsigned char mods, const unsigned char keys[6])
 		if (!k) continue;
 		bool still = false;
 		for (int j = 0; j < 6; j++) still |= keys[j] == k;
+		if (!still && k == t->m_nRepeatKey) t->m_nRepeatKey = 0;
 		if (!still && !t->m_bMenu) machine_post_key(false, k);
 	}
 	for (int i = 0; i < 6; i++) {            /* newly pressed keys */
@@ -217,6 +252,9 @@ void CX16Input::KeyHandler(unsigned char mods, const unsigned char keys[6])
 			if (n) t->PushNav(n);
 		} else {
 			machine_post_key(true, k);
+			t->m_nRepeatKey = k;
+			t->m_nRepeatFrom = CTimer::GetClockTicks();
+			t->m_nRepeatWait = 0;
 		}
 	}
 	t->m_PrevMods = mods;
@@ -288,7 +326,13 @@ unsigned CX16Input::MapPad(unsigned slot, const TGamePadState *s) const
 		                                 JOY_BTN_DOWN, JOY_BTN_DOWN | JOY_BTN_LEFT, JOY_BTN_LEFT, JOY_BTN_LEFT | JOY_BTN_UP };
 		x |= hat[s->hats[0]];
 	}
-	int ax = axis_dir(s, GamePadAxisLeftX), ay = axis_dir(s, GamePadAxisLeftY);
+	int nx = GamePadAxisLeftX, ny = GamePadAxisLeftY;
+	if (!known && m_nPadId[slot] == 0x00790011 && s->naxes >= 5) {
+		/* DragonRise NES/SNES pads: five axes, and the D-pad is the last two (the first is always 1) */
+		nx = 3;
+		ny = 4;
+	}
+	int ax = axis_dir(s, nx), ay = axis_dir(s, ny);
 	if (ax < 0) x |= JOY_BTN_LEFT;
 	if (ax > 0) x |= JOY_BTN_RIGHT;
 	if (ay < 0) x |= JOY_BTN_UP;

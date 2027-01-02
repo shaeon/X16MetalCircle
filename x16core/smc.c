@@ -29,6 +29,12 @@ uint8_t mse_count = 0;
 static uint8_t i2c_data[I2C_DATA_LEN];
 static uint8_t i2c_data_pos = 0;
 bool smc_requested_reset = false;
+volatile uint8_t smc_kbd_typematic = SMC_TYPEMATIC_DEFAULT;	// X16Metal: how the keyboard repeats a key that is held
+
+void
+smc_i2c_begin(void) {
+	i2c_data_pos = 0;
+}
 
 void
 smc_i2c_data(uint8_t v) {
@@ -158,6 +164,13 @@ smc_write() {
 			break;
 		case 5:
 			activity_led = i2c_data[1] >= 128 ? 255 : 0;
+			break;
+
+		case 0x1a:								// X16Metal: keyboard command with one parameter
+			if (i2c_data_pos < 3) return;		// (the parameter is still to come)
+			if (i2c_data[1] == 0xf3) {			// set typematic rate and delay
+				smc_kbd_typematic = i2c_data[2] & 0x7f;
+			}
 			break;
 
 		case 0x20:

@@ -44,6 +44,8 @@ void render_core_run(unsigned index, unsigned count);
 
 /* ---- control, callable from any core (queued, applied between frames) ---- */
 void machine_post_key(bool down, uint16_t hid_scancode);
+void machine_post_key_repeat(uint16_t hid);
+void machine_key_repeat_times(unsigned *delay_us, unsigned *period_us);
 void machine_post_mouse(int dx, int dy, uint8_t buttons, int wheel);
 void machine_post_pad(unsigned slot, bool connected, uint16_t pressed_mask);
 void machine_request_reset(void);
